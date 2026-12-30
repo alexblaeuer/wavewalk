@@ -7,6 +7,7 @@
 //! NetworkManager to refresh them, or reads capture files
 //! ([`CaptureSource`]). [`MockSource`] invents data for tests.
 
+mod adapter;
 mod capture;
 mod error;
 mod frame;
@@ -19,6 +20,7 @@ use std::time::Duration;
 
 use wavewalk_core::Snapshot;
 
+pub use adapter::{Adapter, AdapterBand, Bus, list_adapters};
 pub use capture::CaptureSource;
 pub use error::SourceError;
 pub use mock::MockSource;

@@ -248,7 +248,19 @@ impl NetworkList {
         self.skipped
     }
 
+    /// Takes over the results of a scan, and forgets networks that were not
+    /// heard for too long.
     pub fn update(&mut self, snapshot: Snapshot) -> Changes {
+        self.merge(snapshot, self.limits.remove_after)
+    }
+
+    /// Takes over what is known although scanning failed. Networks can become
+    /// stale, but none is removed: nobody listened for them.
+    pub fn update_without_scan(&mut self, snapshot: Snapshot) -> Changes {
+        self.merge(snapshot, None)
+    }
+
+    fn merge(&mut self, snapshot: Snapshot, remove_after: Option<Duration>) -> Changes {
         let now = snapshot.taken_at;
         let mut changes = Changes::default();
         if self.updated_at.is_some_and(|before| now < before) {
@@ -285,25 +297,25 @@ impl NetworkList {
                 changes.updated.insert(bssid);
             }
         }
-        self.expire(now, &mut changes);
+        self.expire(now, remove_after, &mut changes);
         changes
     }
 
-    fn expire(&mut self, now: SystemTime, changes: &mut Changes) {
-        let limits = &self.limits;
+    fn expire(&mut self, now: SystemTime, remove_after: Option<Duration>, changes: &mut Changes) {
+        let stale_after = self.limits.stale_after;
         let is_older = |network: &Network, limit: Option<Duration>| {
             let age = now.duration_since(network.last_seen).unwrap_or_default();
             limit.is_some_and(|limit| age >= limit)
         };
         self.networks.retain(|bssid, network| {
-            if is_older(network, limits.remove_after) {
+            if is_older(network, remove_after) {
                 if !changes.added.remove(bssid) {
                     changes.removed.insert(*bssid);
                 }
                 changes.updated.remove(bssid);
                 return false;
             }
-            let state = if is_older(network, limits.stale_after) {
+            let state = if is_older(network, stale_after) {
                 State::Stale
             } else {
                 State::Active
@@ -419,6 +431,16 @@ mod tests {
         let changes = list.update(snapshot(60_000, vec![seen(0, -50, b"")]));
         assert_eq!(changes, Changes::default());
         assert!(list.is_empty());
+    }
+
+    #[test]
+    fn failed_scans_remove_nothing() {
+        let mut list = list();
+        list.update(snapshot(0, vec![seen(0, -50, b"")]));
+        let changes = list.update_without_scan(snapshot(60_000, vec![]));
+        assert_eq!((changes.updated, changes.removed), ([A].into(), [].into()));
+        assert_eq!(list.get(A).unwrap().state, State::Stale);
+        assert_eq!(list.update(snapshot(61_000, vec![])).removed, [A].into());
     }
 
     #[test]

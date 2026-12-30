@@ -32,7 +32,7 @@ impl Band {
 
     /// The frequency of a channel number, which only has a meaning together
     /// with the band. It is not checked whether such a channel exists.
-    fn frequency(self, channel: u8) -> u32 {
+    pub fn frequency(self, channel: u8) -> u32 {
         let channel = u32::from(channel);
         match self {
             Self::Ghz2 if channel == 14 => 2484,

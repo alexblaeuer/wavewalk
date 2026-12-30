@@ -7,8 +7,10 @@
 
 mod network;
 mod observation;
+mod spectrum;
 mod vendor;
 
 pub use network::{Changes, Limits, Network, NetworkList, Sample, State};
 pub use observation::{Bssid, ChannelSurvey, ElementsFrom, Observation, Signal, Snapshot};
+pub use spectrum::{band_range, channels, occupied};
 pub use vendor::vendor;

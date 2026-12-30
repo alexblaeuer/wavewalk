@@ -219,14 +219,14 @@ impl ScanSource for Nl80211Source {
     }
 }
 
-fn runtime() -> Result<Runtime, SourceError> {
+pub(crate) fn runtime() -> Result<Runtime, SourceError> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(io_error)
 }
 
-fn io_error(error: std::io::Error) -> SourceError {
+pub(crate) fn io_error(error: std::io::Error) -> SourceError {
     SourceError::Netlink(error.to_string())
 }
 
@@ -263,7 +263,7 @@ async fn collect(
     Ok((messages, damaged))
 }
 
-async fn interfaces(handle: &Nl80211Handle) -> Result<Vec<Interface>, SourceError> {
+pub(crate) async fn interfaces(handle: &Nl80211Handle) -> Result<Vec<Interface>, SourceError> {
     let reply = handle.interface().get(Vec::new()).execute().await;
     let (messages, _) = match collect(reply).await {
         Ok(reply) => reply,
