@@ -4,10 +4,15 @@
 
 mod antenna;
 mod channel_graph;
+mod columns;
 mod draw;
+mod filter_editor;
 mod palette;
 mod plot;
 mod row;
+mod rules;
+mod settings;
+mod sidebar;
 mod signal_graph;
 mod table;
 mod window;
@@ -18,6 +23,8 @@ use std::{cell::Cell, ops::ControlFlow, rc::Rc};
 use adw::prelude::*;
 use gtk::{gio, glib};
 
+/// Below the configuration folder of the user.
+const SETTINGS_FILE: &str = "wavewalk/settings.toml";
 /// Not final. The owner decides in milestone 7.
 const APP_ID: &str = "io.github.OWNER.Wavewalk";
 const MOCK_OPTION: &str = "mock";
@@ -53,19 +60,24 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.search", &["<Control>f"]);
         app.set_accels_for_action("win.toggle-scan", &["<Control>space"]);
         app.set_accels_for_action("win.toggle-sidebar", &["F9"]);
+        app.set_accels_for_action("win.new-filter", &["<Control>n"]);
+        app.set_accels_for_action("win.export-table::shown", &["<Control>e"]);
         let quit = gio::ActionEntry::builder("quit")
             .activate(|app: &adw::Application, _, _| app.quit())
             .build();
         app.add_action_entries([quit]);
     });
+    // The windows share one.
+    let path = glib::user_config_dir().join(SETTINGS_FILE);
+    let store = Rc::new(settings::Store::open(path));
     app.connect_activate({
-        let mock = mock.clone();
-        move |app| window::Window::open(app, mock.get(), None)
+        let (mock, store) = (mock.clone(), store.clone());
+        move |app| window::Window::open(app, &store, mock.get(), None)
     });
     app.connect_open(move |app, files, _| {
         // One window shows one file.
         for file in files {
-            window::Window::open(app, mock.get(), file.path());
+            window::Window::open(app, &store, mock.get(), file.path());
         }
     });
     app.run()

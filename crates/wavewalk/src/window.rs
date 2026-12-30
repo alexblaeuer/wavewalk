@@ -4,6 +4,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeSet,
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, SystemTime},
@@ -11,14 +12,20 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use wavewalk_core::{Bssid, Field, Filter, Grouping};
 use wavewalk_ie::Band;
 use wavewalk_source::{Adapter, MockSource, Nl80211Source, SourceError};
 
 use crate::{
-    antenna::{self, AntennaStore, Reports, adapter_label},
+    antenna::{self, Reports, adapter_label},
     channel_graph::{self, ChannelGraph, Shape},
+    columns,
+    filter_editor::{self, Form},
     palette, row,
-    row::{Clock, Column, Context},
+    row::{Clock, Context},
+    rules,
+    settings::{SavedFilter, Store},
+    sidebar::Sidebar,
     signal_graph::{self, Line, SignalGraph},
     table::Table,
     worker::{self, Event, Problem, Session, Update},
@@ -37,6 +44,14 @@ const BANDS: [Band; 3] = [Band::Ghz2, Band::Ghz5, Band::Ghz6];
 /// More lines cannot be told apart.
 const MAX_LINES: usize = 8;
 const TICK: Duration = Duration::from_secs(1);
+const GROUPINGS: [(&str, Grouping); 4] = [
+    ("None", Grouping::None),
+    ("Name", Grouping::Name),
+    ("Access Point", Grouping::AccessPoint),
+    ("Vendor", Grouping::Vendor),
+];
+/// How long to wait for more while a column is dragged.
+const LAYOUT_DELAY: Duration = Duration::from_millis(500);
 
 /// Where the networks on the screen come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,13 +81,18 @@ pub struct Window {
     picker: gtk::DropDown,
     picker_names: gtk::StringList,
     search: gtk::SearchEntry,
-    sidebar: gtk::ListBox,
+    sidebar: Rc<Sidebar>,
     split: adw::OverlaySplitView,
     origin_banner: adw::Banner,
     problem_banner: adw::Banner,
     antenna_label: gtk::Label,
     pages: gtk::Stack,
     status: adw::StatusPage,
+    show_all: gtk::Button,
+    toasts: adw::ToastOverlay,
+    group_buttons: Vec<gtk::ToggleButton>,
+    group_note: gtk::Label,
+    layout_menu: gio::Menu,
     table: Table,
     signal_note: gtk::Label,
     signal_graph: SignalGraph,
@@ -85,7 +105,9 @@ pub struct Window {
     /// The adapter to go back to after a file.
     last_adapter: RefCell<Option<String>>,
     adapters: RefCell<Vec<Adapter>>,
-    antennas: AntennaStore,
+    store: Rc<Store>,
+    /// Runs shortly after the user moved or resized a column.
+    layout_timer: RefCell<Option<glib::SourceId>>,
     is_running: Cell<bool>,
     interval: Cell<Duration>,
     /// Time of the latest data.
@@ -102,9 +124,15 @@ pub struct Window {
 
 impl Window {
     /// Opens a window that scans, or shows a file or invented networks.
-    pub fn open(app: &adw::Application, mock: Option<u32>, file: Option<PathBuf>) {
-        let this = Self::build(app);
+    pub fn open(
+        app: &adw::Application,
+        store: &Rc<Store>,
+        mock: Option<u32>,
+        file: Option<PathBuf>,
+    ) {
+        let this = Self::build(app, store);
         this.connect();
+        this.connect_organizing();
         this.connect_colors();
         match mock {
             Some(count) => {
@@ -125,7 +153,7 @@ impl Window {
         });
     }
 
-    fn build(app: &adw::Application) -> Rc<Self> {
+    fn build(app: &adw::Application, store: &Rc<Store>) -> Rc<Self> {
         let title = adw::WindowTitle::new("Wavewalk", "");
         let play = gtk::Button::builder()
             .action_name("win.toggle-scan")
@@ -176,7 +204,39 @@ impl Window {
             clock: Clock::Live(SystemTime::now()),
             offset_db: 0.0,
         });
-        let status = adw::StatusPage::new();
+        let show_all = gtk::Button::builder()
+            .label("Show All Networks")
+            .halign(gtk::Align::Center)
+            .css_classes(["pill"])
+            .build();
+        let status = adw::StatusPage::builder().child(&show_all).build();
+
+        let group_box = gtk::Box::builder().css_classes(["linked"]).build();
+        let mut group_buttons: Vec<gtk::ToggleButton> = Vec::new();
+        for (title, _) in GROUPINGS {
+            let button = gtk::ToggleButton::with_label(title);
+            button.set_group(group_buttons.first());
+            group_box.append(&button);
+            group_buttons.push(button);
+        }
+        let group_note = note();
+        let layout_menu = gio::Menu::new();
+        let columns_button = gtk::MenuButton::builder()
+            .label("Columns")
+            .menu_model(&layout_menu)
+            .css_classes(["flat"])
+            .build();
+        let organize = gtk::Box::builder()
+            .spacing(12)
+            .margin_start(12)
+            .margin_end(12)
+            .margin_top(6)
+            .margin_bottom(6)
+            .build();
+        organize.append(&gtk::Label::new(Some("Group by")));
+        organize.append(&group_box);
+        organize.append(&group_note);
+        organize.append(&columns_button);
         let pages = gtk::Stack::builder().vexpand(true).build();
         pages.add_named(&loading_page(), Some("loading"));
         pages.add_named(&status, Some("status"));
@@ -237,9 +297,12 @@ impl Window {
         lower.append(&switcher);
         lower.append(&views);
 
+        let upper = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        upper.append(&organize);
+        upper.append(&pages);
         let paned = gtk::Paned::builder()
             .orientation(gtk::Orientation::Vertical)
-            .start_child(&pages)
+            .start_child(&upper)
             .end_child(&lower)
             .resize_start_child(true)
             .resize_end_child(true)
@@ -253,15 +316,12 @@ impl Window {
         content.append(&antenna_label);
         content.append(&paned);
 
-        let sidebar = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["navigation-sidebar"])
-            .build();
+        let sidebar = Sidebar::new();
         let split = adw::OverlaySplitView::builder()
-            .sidebar(&gtk::ScrolledWindow::builder().child(&sidebar).build())
+            .sidebar(sidebar.widget())
             .content(&content)
-            .min_sidebar_width(160.0)
-            .max_sidebar_width(180.0)
+            .min_sidebar_width(180.0)
+            .max_sidebar_width(220.0)
             .build();
         toggle_sidebar
             .bind_property("active", &split, "show-sidebar")
@@ -271,6 +331,8 @@ impl Window {
 
         let toolbar = adw::ToolbarView::builder().content(&split).build();
         toolbar.add_top_bar(&header);
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&toolbar));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title("Wavewalk")
@@ -278,7 +340,7 @@ impl Window {
             .default_height(820)
             .width_request(680)
             .height_request(480)
-            .content(&toolbar)
+            .content(&toasts)
             .build();
         let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
@@ -303,6 +365,11 @@ impl Window {
             antenna_label,
             pages,
             status,
+            show_all,
+            toasts,
+            group_buttons,
+            group_note,
+            layout_menu,
             table,
             signal_note,
             signal_graph,
@@ -313,9 +380,10 @@ impl Window {
             active: RefCell::default(),
             last_adapter: RefCell::default(),
             adapters: RefCell::default(),
-            antennas: AntennaStore::default(),
+            store: store.clone(),
+            layout_timer: RefCell::default(),
             is_running: Cell::new(true),
-            interval: Cell::new(seconds(DEFAULT_INTERVAL)),
+            interval: Cell::new(seconds(stored_interval(store))),
             updated_at: Cell::new(None),
             reports: Cell::new(None),
             skipped: Cell::new(0),
@@ -360,7 +428,7 @@ impl Window {
         let interval = gio::SimpleAction::new_stateful(
             "interval",
             Some(glib::VariantTy::INT32),
-            &DEFAULT_INTERVAL.to_variant(),
+            &stored_interval(&self.store).to_variant(),
         );
         let weak = Rc::downgrade(self);
         interval.connect_activate(move |action, value| {
@@ -368,6 +436,7 @@ impl Window {
             if let (Some(this), Some(chosen)) = (weak.upgrade(), chosen) {
                 action.set_state(&chosen.to_variant());
                 this.interval.set(seconds(chosen));
+                this.store.change(|s| s.scan_interval = Some(chosen));
                 if let Some(active) = &*this.active.borrow() {
                     active.session.set_interval(seconds(chosen));
                 }
@@ -377,7 +446,7 @@ impl Window {
 
         let search = self.weakly(|w| {
             w.table.search(&w.search.text());
-            w.show_state();
+            w.shown_changed();
         });
         self.search.connect_search_changed(move |_| search());
         self.search.set_key_capture_widget(None::<&gtk::Widget>);
@@ -423,6 +492,92 @@ impl Window {
         });
     }
 
+    /// Filters, groups, rules, columns and export.
+    fn connect_organizing(self: &Rc<Self>) {
+        let named = |name: &str, then: fn(&Rc<Self>, &str)| {
+            let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, value| {
+                if let (Some(this), Some(value)) = (weak.upgrade(), value.and_then(|v| v.str())) {
+                    then(&this, value);
+                }
+            });
+            self.window.add_action(&action);
+        };
+        named("edit-filter", |w, name| w.edit_filter(Some(name)));
+        named("delete-filter", Self::delete_filter);
+        named("export-table", |w, which| w.export_table(which == "all"));
+        let simple = |name: &str, then: fn(&Rc<Self>)| {
+            let action = gio::SimpleAction::new(name, None);
+            let run = self.weakly(then);
+            action.connect_activate(move |_, _| run());
+            self.window.add_action(&action);
+        };
+        simple("new-filter", |w| w.edit_filter(None));
+        simple("rules", |w| w.show_rules());
+        simple("columns", |w| w.show_columns());
+        simple("export-history", |w| w.export_history());
+
+        let filter = self.weakly(|w| w.apply_filters());
+        self.sidebar.connect_changed(filter);
+        let show_all = self.weakly(|w| {
+            w.search.set_text("");
+            w.sidebar.clear();
+        });
+        self.show_all.connect_clicked(move |_| show_all());
+
+        let grouping = self.store.get().grouping;
+        for (button, (_, by)) in self.group_buttons.iter().zip(GROUPINGS) {
+            button.set_active(by == grouping);
+            let choose = self.weakly(move |w| {
+                w.store.change(|s| s.grouping = by);
+                w.apply_grouping(by);
+            });
+            button.connect_toggled(move |button| {
+                if button.is_active() {
+                    choose();
+                }
+            });
+        }
+        self.apply_grouping(grouping);
+
+        let layout = self.store.get().current_layout().name;
+        let action = gio::SimpleAction::new_stateful(
+            "layout",
+            Some(glib::VariantTy::STRING),
+            &layout.to_variant(),
+        );
+        let weak = Rc::downgrade(self);
+        action.connect_activate(move |_, value| {
+            if let (Some(this), Some(name)) = (weak.upgrade(), value.and_then(|v| v.str())) {
+                this.save_layout();
+                this.store.change(|s| name.clone_into(&mut s.layout));
+                this.apply_layout();
+            }
+        });
+        self.window.add_action(&action);
+        self.apply_layout();
+        let changed = self.weakly(|w| w.layout_touched());
+        self.table.connect_layout_changed(changed);
+        // The last change may still be waiting.
+        let save = self.weakly(|w| w.save_layout());
+        self.window.connect_close_request(move |_| {
+            save();
+            glib::Propagation::Proceed
+        });
+
+        self.table.set_rules(self.store.get().rules.clone());
+        let weak = Rc::downgrade(self);
+        self.store.listen(move |problem| {
+            if let Some(this) = weak.upgrade() {
+                let dialog = adw::AlertDialog::new(Some("Problem with the Settings"), None);
+                dialog.set_body(problem);
+                dialog.add_response("close", "Close");
+                dialog.present(Some(&this.window));
+            }
+        });
+    }
+
     /// Network colors as CSS, and again whenever the style changes.
     fn connect_colors(self: &Rc<Self>) {
         let provider = gtk::CssProvider::new();
@@ -434,7 +589,7 @@ impl Window {
         );
         let load = move |style: &adw::StyleManager| {
             let css = palette::css(style.is_dark());
-            provider.load_from_string(&format!("{css}\n.swatch {{ border-radius: 3px; }}"));
+            provider.load_from_string(&format!("{css}\n{CSS}"));
         };
         let style = adw::StyleManager::for_display(&display);
         load(&style);
@@ -740,6 +895,307 @@ impl Window {
         self.draw_channels();
     }
 
+    // Organizing
+
+    fn apply_filters(&self) {
+        let filters = self.sidebar.filters(&self.store.get().filters);
+        self.table.set_filters(filters);
+        self.shown_changed();
+    }
+
+    /// Other networks are shown now. GTK does not tell when a selected row
+    /// goes away.
+    fn shown_changed(&self) {
+        self.table.select_first();
+        self.selection_changed();
+        self.show_state();
+    }
+
+    fn apply_grouping(&self, grouping: Grouping) {
+        self.group_note.set_text(match grouping {
+            Grouping::AccessPoint => {
+                "A guess, based on similar addresses and on what the networks advertise."
+            }
+            _ => "",
+        });
+        self.table.set_grouping(grouping);
+        self.shown_changed();
+    }
+
+    /// Networks that a filter matches, and all.
+    fn counter(self: &Rc<Self>) -> impl Fn(&Filter) -> (usize, usize) + 'static {
+        let weak = Rc::downgrade(self);
+        move |filter| {
+            let this = weak.upgrade();
+            this.map_or((0, 0), |w| (w.table.count(filter), w.table.len()))
+        }
+    }
+
+    fn edit_filter(self: &Rc<Self>, name: Option<&str>) {
+        let settings = self.store.get();
+        let known = settings
+            .filters
+            .iter()
+            .find(|f| Some(f.name.as_str()) == name)
+            .cloned();
+        if known.as_ref().is_some_and(|f| f.filter.as_list().is_none()) {
+            self.toast("This filter has groups of conditions. Edit it in the settings file.");
+            return;
+        }
+        let form = Form {
+            title: if known.is_some() {
+                "Edit Filter"
+            } else {
+                "New Filter"
+            },
+            name: known.as_ref().map(|f| f.name.clone()).unwrap_or_default(),
+            taken: settings
+                .filters
+                .iter()
+                .map(|f| f.name.clone())
+                .filter(|n| known.as_ref().is_none_or(|k| k.name != *n))
+                .collect(),
+            filter: known.as_ref().map(|f| f.filter.clone()),
+            color: None,
+        };
+        drop(settings);
+        let old = known.map(|f| f.name);
+        let weak = Rc::downgrade(self);
+        filter_editor::show(&self.window, form, self.counter(), move |filled| {
+            let Some(this) = weak.upgrade() else { return };
+            let filter = SavedFilter {
+                name: filled.name,
+                filter: filled.filter,
+            };
+            this.store
+                .change(|s| s.set_filter(old.as_deref(), filter.clone()));
+            this.sidebar.saved_as(old.as_deref(), &filter.name);
+        });
+    }
+
+    fn delete_filter(self: &Rc<Self>, name: &str) {
+        let filters = self.store.get().filters.clone();
+        let Some(filter) = filters.into_iter().find(|f| f.name == name) else {
+            return;
+        };
+        self.store.change(|s| s.filters.retain(|f| f.name != name));
+        self.sidebar.deleted(name);
+        let toast = adw::Toast::builder()
+            .use_markup(false)
+            .title(format!("“{name}” deleted"))
+            .button_label("Undo")
+            .build();
+        let weak = Rc::downgrade(self);
+        toast.connect_button_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.store.change(|s| s.set_filter(None, filter.clone()));
+                this.show_state();
+            }
+        });
+        self.toasts.add_toast(toast);
+    }
+
+    fn show_rules(self: &Rc<Self>) {
+        let changed = self.weakly(|w| w.table.set_rules(w.store.get().rules.clone()));
+        rules::show_dialog(&self.window, &self.store, self.counter(), changed);
+    }
+
+    fn show_columns(self: &Rc<Self>) {
+        self.save_layout();
+        let changed = self.weakly(|w| w.apply_layout());
+        columns::show_dialog(&self.window, &self.store, changed);
+    }
+
+    /// Shows the layout from the settings, and all layouts in the menu.
+    fn apply_layout(&self) {
+        let (layout, names) = {
+            let settings = self.store.get();
+            (settings.current_layout(), settings.layout_names())
+        };
+        self.table.set_layout(&layout);
+        self.window
+            .change_action_state("layout", &layout.name.to_variant());
+        self.layout_menu.remove_all();
+        let layouts = gio::Menu::new();
+        for name in names {
+            // Underscores would mark a key.
+            let item = gio::MenuItem::new(Some(&name.replace('_', "__")), None);
+            item.set_action_and_target_value(Some("win.layout"), Some(&name.to_variant()));
+            layouts.append_item(&item);
+        }
+        self.layout_menu.append_section(Some("Layout"), &layouts);
+        let edit = gio::Menu::new();
+        edit.append(Some("_Edit Columns…"), Some("win.columns"));
+        self.layout_menu.append_section(None, &edit);
+    }
+
+    /// The user moved or resized a column. More of it may follow.
+    fn layout_touched(self: &Rc<Self>) {
+        let save = self.weakly(|w| {
+            // This one has just run, so it cannot be removed any more.
+            w.layout_timer.take();
+            w.store_layout();
+        });
+        let timer = glib::timeout_add_local_once(LAYOUT_DELAY, save);
+        if let Some(old) = self.layout_timer.replace(Some(timer)) {
+            old.remove();
+        }
+    }
+
+    /// Saves now what waits to be saved.
+    fn save_layout(&self) {
+        if let Some(timer) = self.layout_timer.take() {
+            timer.remove();
+            self.store_layout();
+        }
+    }
+
+    fn store_layout(&self) {
+        let mut layout = self.table.layout();
+        layout.name = self.store.get().current_layout().name;
+        self.store.change(|settings| {
+            settings.layout.clone_from(&layout.name);
+            settings.set_layout(layout.clone());
+        });
+    }
+
+    // Export
+
+    fn export_table(self: &Rc<Self>, all_columns: bool) {
+        if self.table.shown() == 0 {
+            self.toast("There are no networks to export.");
+            return;
+        }
+        let create = self.weakly_with(move |w| {
+            let rows = w.table.shown_rows();
+            let fields = if all_columns {
+                Field::ALL.to_vec()
+            } else {
+                w.table.layout().columns
+            };
+            let (offset_db, count) = (w.offset_db(), rows.len());
+            let networks = if count == 1 { "network" } else { "networks" };
+            Export {
+                what: format!("{count} {networks}"),
+                create: Box::new(move || wavewalk_core::table_csv(&rows, &fields, offset_db)),
+            }
+        });
+        self.export("networks", create);
+    }
+
+    fn export_history(self: &Rc<Self>) {
+        let selected: BTreeSet<Bssid> = self.table.selected().iter().map(|e| e.row.bssid).collect();
+        let list = self
+            .active
+            .borrow()
+            .as_ref()
+            .map(|a| a.session.list.clone());
+        let (Some(list), false) = (list, selected.is_empty()) else {
+            self.toast("Select the networks whose signal history you want to export.");
+            return;
+        };
+        let create = self.weakly_with(move |w| {
+            let (list, selected) = (list.clone(), selected.clone());
+            let offset_db = w.offset_db();
+            let networks = if selected.len() == 1 {
+                "network"
+            } else {
+                "networks"
+            };
+            Export {
+                what: format!("Signal history of {} {networks}", selected.len()),
+                create: Box::new(move || {
+                    // Copied, because writing them takes longer.
+                    let networks: Vec<_> = {
+                        let list = list.lock();
+                        selected
+                            .iter()
+                            .filter_map(|b| list.get(*b))
+                            .cloned()
+                            .collect()
+                    };
+                    wavewalk_core::history_csv(&networks, offset_db)
+                }),
+            }
+        });
+        self.export("signal", create);
+    }
+
+    /// Like [`Self::weakly`], with a result.
+    fn weakly_with<T: 'static>(
+        self: &Rc<Self>,
+        then: impl Fn(&Rc<Self>) -> T + 'static,
+    ) -> impl Fn() -> Option<T> + 'static {
+        let weak = Rc::downgrade(self);
+        move || weak.upgrade().map(|this| then(&this))
+    }
+
+    /// Asks for a file and writes it on another thread.
+    fn export(self: &Rc<Self>, name: &str, prepare: impl Fn() -> Option<Export> + 'static) {
+        let now = glib::DateTime::now_local().and_then(|t| t.format("%Y-%m-%d-%H%M"));
+        let suffix = now.map(|n| format!("-{n}")).unwrap_or_default();
+        let csv = gtk::FileFilter::new();
+        csv.set_name(Some("CSV Files"));
+        csv.add_suffix("csv");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&csv);
+        let dialog = gtk::FileDialog::builder()
+            .title("Export as CSV")
+            .initial_name(format!("wavewalk-{name}{suffix}.csv"))
+            .filters(&filters)
+            .build();
+        let (weak, window) = (Rc::downgrade(self), self.window.clone());
+        glib::spawn_future_local(async move {
+            let file = match dialog.save_future(Some(&window)).await {
+                Ok(file) => file,
+                Err(error) => {
+                    if let Some(this) = weak.upgrade() {
+                        this.report_dialog_error(&error);
+                    }
+                    return;
+                }
+            };
+            let Some(Export { what, create }) = prepare() else {
+                return;
+            };
+            let target = file.clone();
+            let written = gio::spawn_blocking(move || {
+                let content = create().map_err(|e| e.to_string())?;
+                target
+                    .replace_contents(
+                        &content,
+                        None,
+                        false,
+                        gio::FileCreateFlags::NONE,
+                        gio::Cancellable::NONE,
+                    )
+                    .map_err(|e| e.message().to_owned())
+            });
+            let result = written.await;
+            let Some(this) = weak.upgrade() else { return };
+            let name = file.basename().unwrap_or_default();
+            match result {
+                Ok(Ok(_)) => this.toast(&format!("{what} saved in {}", name.display())),
+                Ok(Err(error)) => this.toast(&format!("Could not save the file: {error}")),
+                Err(_) => this.toast("Could not save the file."),
+            }
+        });
+    }
+
+    /// Closing a file dialog counts as an error, too, but needs no message.
+    fn report_dialog_error(&self, error: &glib::Error) {
+        let is_closed = error.matches(gtk::DialogError::Dismissed)
+            || error.matches(gtk::DialogError::Cancelled);
+        if !is_closed {
+            self.toast(&format!("Could not choose a file: {}", error.message()));
+        }
+    }
+
+    fn toast(&self, text: &str) {
+        let toast = adw::Toast::builder().use_markup(false).title(text).build();
+        self.toasts.add_toast(toast);
+    }
+
     fn toggle_scan(&self) {
         if matches!(self.origin(), Some(Origin::File(_)) | None) {
             return;
@@ -759,7 +1215,7 @@ impl Window {
     fn show_state(&self) {
         let origin = self.origin();
         let count = self.table.len();
-        let shown = usize::try_from(self.table.visible()).unwrap_or(0);
+        let shown = self.table.shown();
         let networks = match count {
             1 => "1 network".to_owned(),
             n if shown == n => format!("{n} networks"),
@@ -786,6 +1242,7 @@ impl Window {
         self.play.set_icon_name(icon);
         self.play.set_tooltip_text(Some(text));
 
+        self.show_all.set_visible(count > 0);
         let page = if count == 0 && self.is_loading.get() {
             "loading"
         } else if shown == 0 {
@@ -793,7 +1250,7 @@ impl Window {
                 (
                     "edit-find-symbolic",
                     "No Results",
-                    "No network matches the search.",
+                    "No network matches the search and the filters.",
                 )
             } else if origin.is_none() {
                 (
@@ -822,54 +1279,10 @@ impl Window {
             "table"
         };
         self.pages.set_visible_child_name(page);
-        self.fill_sidebar();
-    }
-
-    /// An overview. The quick filters of milestone 5 will take its place.
-    fn fill_sidebar(&self) {
-        let entries = self.table.entries();
-        let in_band = |band| entries.iter().filter(|e| e.row.band() == band).count();
-        let mut lines = vec![("All Networks".to_owned(), entries.len())];
-        lines.extend(BANDS.map(|band| (band.to_string(), in_band(Some(band)))));
-        let unknown = in_band(None);
-        if unknown > 0 {
-            lines.push(("Unknown band".into(), unknown));
-        }
-        let known = self.sidebar.observe_children().n_items();
-        if usize::try_from(known).is_ok_and(|n| n > lines.len()) {
-            self.sidebar.remove_all();
-        }
-        for (index, (name, count)) in lines.iter().enumerate() {
-            let row = i32::try_from(index)
-                .ok()
-                .and_then(|i| self.sidebar.row_at_index(i));
-            let content = match row.and_then(|r| r.child()) {
-                Some(content) => content,
-                None => {
-                    let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                    let name = gtk::Label::builder().xalign(0.0).hexpand(true).build();
-                    let count = gtk::Label::builder()
-                        .css_classes(["dim-label", "numeric"])
-                        .build();
-                    content.append(&name);
-                    content.append(&count);
-                    let row = gtk::ListBoxRow::builder()
-                        .child(&content)
-                        .activatable(false)
-                        .build();
-                    self.sidebar.append(&row);
-                    content.upcast()
-                }
-            };
-            for (label, text) in [
-                (content.first_child(), name.clone()),
-                (content.last_child(), count.to_string()),
-            ] {
-                if let Some(label) = label.and_downcast::<gtk::Label>() {
-                    label.set_text(&text);
-                }
-            }
-        }
+        let rows: Vec<_> = self.table.entries().into_iter().map(|e| e.row).collect();
+        let saved = self.store.get().filters.clone();
+        self.sidebar
+            .update(&rows, &saved, |filter| self.table.count(filter));
     }
 
     fn show_problem(&self, text: Option<&str>) {
@@ -883,8 +1296,9 @@ impl Window {
     fn offset_db(&self) -> f64 {
         match self.origin() {
             Some(Origin::Adapter(name)) => self
+                .store
+                .get()
                 .antennas
-                .borrow()
                 .get(&name)
                 .map_or(0.0, |a| a.offset_db()),
             _ => 0.0,
@@ -902,9 +1316,9 @@ impl Window {
     fn apply_antenna(&self) {
         let offset_db = self.offset_db();
         self.table.set_offset(offset_db);
-        let antennas = self.antennas.borrow();
+        let settings = self.store.get();
         let profile = match self.origin() {
-            Some(Origin::Adapter(name)) => antennas.get(&name).and_then(|a| a.active()),
+            Some(Origin::Adapter(name)) => settings.antennas.get(&name).and_then(|a| a.active()),
             _ => None,
         };
         if let Some(profile) = profile.filter(|p| p.offset_db != 0.0) {
@@ -971,7 +1385,7 @@ impl Window {
                 .map(|e| (e, false))
                 .collect();
             if !others.is_empty() {
-                others.sort_by(|a, b| Column::Signal.compare(&b.0.row, &a.0.row));
+                others.sort_by(|a, b| Field::Signal.compare(&b.0.row, &a.0.row));
                 note = format!(
                     "All radios of {}. The selected one is bold.",
                     only.row.name()
@@ -1066,6 +1480,9 @@ impl Window {
         if shapes.iter().any(|s| s.is_width_unknown) {
             note = format!("{note} Dashed: width not reported.");
         }
+        if self.table.shown() < self.table.len() {
+            note = format!("{note} Filters do not apply here.");
+        }
         self.channel_note
             .set_text(&format!("{note}{}", self.offset_note()));
         self.channel_graph.set(channel_graph::Data {
@@ -1094,9 +1511,11 @@ impl Window {
             .build();
         let weak = Rc::downgrade(self);
         dialog.open(Some(&self.window), gio::Cancellable::NONE, move |result| {
-            // An error means that nothing was chosen.
-            if let (Some(this), Some(path)) = (weak.upgrade(), result.ok().and_then(|f| f.path())) {
-                this.start(Origin::File(path));
+            let Some(this) = weak.upgrade() else { return };
+            match result.map(|file| file.path()) {
+                Ok(Some(path)) => this.start(Origin::File(path)),
+                Ok(None) => this.toast("Only files on this computer can be opened."),
+                Err(error) => this.report_dialog_error(&error),
             }
         });
     }
@@ -1130,7 +1549,7 @@ impl Window {
             &self.window,
             adapter,
             self.reports.get().filter(|_| is_scanning),
-            &self.antennas,
+            &self.store,
             changed,
         );
     }
@@ -1144,6 +1563,27 @@ impl Window {
             .build()
             .present(Some(&self.window));
     }
+}
+
+/// A file that is ready to be written.
+struct Export {
+    /// For the message.
+    what: String,
+    create: Box<dyn FnOnce() -> csv::Result<Vec<u8>> + Send>,
+}
+
+const CSS: &str = "
+.swatch { border-radius: 3px; }
+.rule-tag { border-radius: 6px; padding: 1px 6px; }
+.filter-button { font-weight: normal; padding: 4px 10px; }
+";
+
+/// The interval from the settings, if it is one that can be chosen.
+fn stored_interval(store: &Store) -> i32 {
+    let stored = store.get().scan_interval;
+    stored
+        .filter(|s| INTERVALS.contains(s))
+        .unwrap_or(DEFAULT_INTERVAL)
 }
 
 fn seconds(value: i32) -> Duration {
@@ -1161,6 +1601,20 @@ fn menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let file = gio::Menu::new();
     file.append(Some("_Open Capture File…"), Some("win.open"));
+    let export = gio::Menu::new();
+    for (label, columns) in [
+        ("Table, _Visible Columns…", "shown"),
+        ("Table, _All Columns…", "all"),
+    ] {
+        let item = gio::MenuItem::new(Some(label), None);
+        item.set_action_and_target_value(Some("win.export-table"), Some(&columns.to_variant()));
+        export.append_item(&item);
+    }
+    export.append(
+        Some("_Signal History of Selected Networks…"),
+        Some("win.export-history"),
+    );
+    file.append_submenu(Some("_Export as CSV"), &export);
     menu.append_section(None, &file);
     let scan = gio::Menu::new();
     let intervals = gio::Menu::new();
@@ -1171,6 +1625,7 @@ fn menu() -> gio::Menu {
     }
     scan.append_submenu(Some("Scan _Interval"), &intervals);
     scan.append(Some("_Adapter and Antenna"), Some("win.adapter"));
+    scan.append(Some("_Coloring Rules"), Some("win.rules"));
     menu.append_section(None, &scan);
     let help = gio::Menu::new();
     help.append(Some("A_bout Wavewalk"), Some("win.about"));

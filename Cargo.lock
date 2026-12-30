@@ -1215,9 +1215,13 @@ name = "wavewalk"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "csv",
  "gtk4",
  "libadwaita",
  "pangocairo",
+ "serde",
+ "tempfile",
+ "toml",
  "wavewalk-core",
  "wavewalk-ie",
  "wavewalk-source",

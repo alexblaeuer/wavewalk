@@ -227,6 +227,7 @@ mod tests {
         let mut entry = Entry {
             row: row(1, "Home", -48),
             color: 3,
+            rule: None,
         };
         let shape = Shape::new(&entry, true).unwrap();
         assert_eq!((shape.ranges, shape.dbm), (vec![(5170, 5250)], -48.0));

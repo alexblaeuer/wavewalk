@@ -18,6 +18,7 @@ gtk = { package = "gtk4", version = "0.11.5", features = ["gnome_46"] }
 pangocairo = "0.22"
 pcap-file = "3.0.0"
 serde = { version = "1", features = ["derive"] }
+tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "time"] }
 toml = "1.2"

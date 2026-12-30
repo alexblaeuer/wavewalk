@@ -2,34 +2,59 @@
 
 //! Adapter information and antenna profiles.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
 use gtk::glib;
+use serde::{Deserialize, Serialize};
 use wavewalk_source::{Adapter, Bus, InterfaceMode};
 
-use crate::row;
+use crate::{row, settings::Store};
 
 const TYPES: [&str; 4] = ["Built-in", "Omnidirectional", "Directional", "Other"];
 const MAX_OFFSET: f64 = 40.0;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
     /// One of `TYPES`.
+    #[serde(rename = "type")]
     pub kind: String,
+    #[serde(default)]
     pub notes: String,
     pub offset_db: f64,
 }
 
 /// The antenna profiles of one adapter.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Antennas {
-    profiles: Vec<Profile>,
+    /// The position in `profiles`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     active: Option<usize>,
+    profiles: Vec<Profile>,
 }
 
 impl Antennas {
+    #[cfg(test)]
+    pub fn with(profile: Profile) -> Self {
+        Self {
+            active: Some(0),
+            profiles: vec![profile],
+        }
+    }
+
+    /// Makes values from a file usable.
+    pub fn repair(&mut self) {
+        for profile in &mut self.profiles {
+            profile.offset_db = if profile.offset_db.is_finite() {
+                profile.offset_db.clamp(-MAX_OFFSET, MAX_OFFSET)
+            } else {
+                0.0
+            };
+        }
+        self.active = self.active.filter(|i| *i < self.profiles.len());
+    }
+
     pub fn active(&self) -> Option<&Profile> {
         self.profiles.get(self.active?)
     }
@@ -60,9 +85,6 @@ impl Antennas {
         };
     }
 }
-
-/// Kept until the program ends, by name of the interface.
-pub type AntennaStore = Rc<RefCell<HashMap<String, Antennas>>>;
 
 /// How an adapter is called in the interface.
 pub fn adapter_label(adapter: &Adapter) -> String {
@@ -146,7 +168,7 @@ pub fn show_dialog(
     parent: &impl IsA<gtk::Widget>,
     adapter: &Adapter,
     reports: Option<Reports>,
-    store: &AntennaStore,
+    store: &Rc<Store>,
     changed: impl Fn() + 'static,
 ) {
     let dialog = adw::PreferencesDialog::builder()
@@ -173,7 +195,7 @@ pub fn show_dialog(
         .title("Antenna")
         .description(
             "Software cannot detect the antenna, so choose it here. The offset is added to all \
-             signal values that are shown. Profiles are kept until Wavewalk is closed.",
+             signal values that are shown.",
         )
         .header_suffix(&add)
         .build();
@@ -218,7 +240,7 @@ struct Editor {
     dialog: glib::WeakRef<adw::PreferencesDialog>,
     list: adw::PreferencesGroup,
     rows: RefCell<Vec<adw::ActionRow>>,
-    store: AntennaStore,
+    store: Rc<Store>,
     adapter: String,
     changed: Box<dyn Fn()>,
 }
@@ -226,19 +248,22 @@ struct Editor {
 impl Editor {
     fn antennas(&self) -> Antennas {
         self.store
-            .borrow()
+            .get()
+            .antennas
             .get(&self.adapter)
             .cloned()
             .unwrap_or_default()
     }
 
-    fn change(self: &Rc<Self>, change: impl FnOnce(&mut Antennas)) {
-        change(
-            self.store
-                .borrow_mut()
-                .entry(self.adapter.clone())
-                .or_default(),
-        );
+    fn change(self: &Rc<Self>, change: impl Fn(&mut Antennas)) {
+        // The whole entry is replaced, because profiles are found by position.
+        let mut antennas = self.antennas();
+        change(&mut antennas);
+        self.store.change(|settings| {
+            settings
+                .antennas
+                .insert(self.adapter.clone(), antennas.clone());
+        });
         (self.changed)();
     }
 
@@ -378,7 +403,7 @@ impl Editor {
                 notes: notes.text().trim().to_owned(),
                 offset_db: offset.value(),
             };
-            editor.change(|a| a.save(index, profile));
+            editor.change(|a| a.save(index, profile.clone()));
             editor.fill();
             if let Some(dialog) = editor.dialog.upgrade() {
                 dialog.pop_subpage();
@@ -421,6 +446,18 @@ mod tests {
         assert_eq!(antennas.profiles, [profile("b", 2.0)]);
         antennas.delete(7);
         assert_eq!(antennas.profiles.len(), 1);
+    }
+
+    #[test]
+    fn values_from_a_file_are_repaired() {
+        let mut antennas = Antennas {
+            active: Some(3),
+            profiles: vec![profile("a", f64::NAN), profile("b", 1e9)],
+        };
+        antennas.repair();
+        assert_eq!(antennas.active, None);
+        let offsets: Vec<_> = antennas.profiles.iter().map(|p| p.offset_db).collect();
+        assert_eq!(offsets, [0.0, MAX_OFFSET]);
     }
 
     #[test]

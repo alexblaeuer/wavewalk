@@ -7,11 +7,11 @@ use std::{
     fmt::Write,
 };
 
-use gtk::gdk::RGBA;
+use gtk::{gdk::RGBA, prelude::*};
 use wavewalk_core::Bssid;
 use wavewalk_ie::Ssid;
 
-use crate::row::Row;
+use crate::{row::Row, settings::RuleColor};
 
 /// For the light and the dark style, in the order of use.
 const COLORS: [(u32, u32); 9] = [
@@ -87,17 +87,67 @@ pub fn color(number: usize, dark: bool) -> RGBA {
         .get(number % COLORS.len())
         .copied()
         .unwrap_or_default();
-    let [_, r, g, b] = if dark { for_dark } else { for_light }.to_be_bytes();
+    rgba(if dark { for_dark } else { for_light })
+}
+
+fn rgba(hex: u32) -> RGBA {
+    let [_, r, g, b] = hex.to_be_bytes();
     let part = |byte| f32::from(byte) / 255.0;
     RGBA::new(part(r), part(g), part(b), 1.0)
 }
 
-pub fn css_class(number: usize) -> String {
-    format!("network-{}", number % COLORS.len())
+/// The names of [`COLORS`] in the style sheet.
+const CLASSES: [&str; COLORS.len()] = [
+    "network-0",
+    "network-1",
+    "network-2",
+    "network-3",
+    "network-4",
+    "network-5",
+    "network-6",
+    "network-7",
+    "network-8",
+];
+
+pub fn css_class(number: usize) -> &'static str {
+    let class = CLASSES.get(number % CLASSES.len());
+    class.copied().unwrap_or_default()
 }
 
-pub fn css_classes() -> impl Iterator<Item = String> {
-    (0..COLORS.len()).map(css_class)
+/// Behind text, so they must stay readable with the text color of the style.
+fn rule_color(color: RuleColor, dark: bool) -> RGBA {
+    let (for_light, for_dark) = match color {
+        RuleColor::Yellow => (0xfae3a0, 0x5c4a00),
+        RuleColor::Orange => (0xffd3a8, 0x6b3a08),
+        RuleColor::Red => (0xffc9c4, 0x6e2420),
+        RuleColor::Purple => (0xe6cdf2, 0x4f2c63),
+        RuleColor::Blue => (0xc4dcf8, 0x1b426f),
+        RuleColor::Green => (0xc9ebc3, 0x1f5130),
+    };
+    rgba(if dark { for_dark } else { for_light })
+}
+
+fn rule_class(color: RuleColor) -> &'static str {
+    match color {
+        RuleColor::Yellow => "rule-yellow",
+        RuleColor::Orange => "rule-orange",
+        RuleColor::Red => "rule-red",
+        RuleColor::Purple => "rule-purple",
+        RuleColor::Blue => "rule-blue",
+        RuleColor::Green => "rule-green",
+    }
+}
+
+/// Sets the class for a rule, or none.
+pub fn mark(widget: &gtk::Widget, color: Option<RuleColor>) {
+    for other in RuleColor::ALL {
+        let class = rule_class(other);
+        if color == Some(other) {
+            widget.add_css_class(class);
+        } else if widget.has_css_class(class) {
+            widget.remove_css_class(class);
+        }
+    }
 }
 
 /// Style sheet with one class per color.
@@ -109,6 +159,14 @@ pub fn css(dark: bool) -> String {
             ".{} {{ background-color: {}; }}",
             css_class(number),
             color(number, dark)
+        );
+    }
+    for color in RuleColor::ALL {
+        let _ = writeln!(
+            css,
+            ".{} {{ background-color: {}; }}",
+            rule_class(color),
+            rule_color(color, dark)
         );
     }
     css
@@ -156,27 +214,54 @@ mod tests {
         assert_eq!(palette.assign(&stays), color);
     }
 
+    fn luminance(c: RGBA) -> f32 {
+        let part = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(c.red()) + 0.7152 * part(c.green()) + 0.0722 * part(c.blue())
+    }
+
+    fn contrast(a: f32, b: f32) -> f32 {
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
     /// WCAG contrast of at least 3 : 1 for graphical objects, against the
     /// view backgrounds of libadwaita.
     #[test]
     fn colors_are_readable() {
-        let luminance = |c: RGBA| {
-            let part = |v: f32| {
-                if v <= 0.04045 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * part(c.red()) + 0.7152 * part(c.green()) + 0.0722 * part(c.blue())
-        };
         for (dark, background) in [(false, 1.0), (true, 0.0131)] {
             for number in 0..COLORS.len() {
-                let l = luminance(color(number, dark));
-                let (high, low) = (l.max(background), l.min(background));
-                let contrast = (high + 0.05) / (low + 0.05);
+                let contrast = contrast(luminance(color(number, dark)), background);
                 assert!(contrast >= 3.0, "{number} dark {dark}: {contrast}");
             }
+        }
+    }
+
+    /// WCAG contrast of at least 4.5 : 1 for text. The light style writes in
+    /// black with 80 % opacity, the dark one in white.
+    #[test]
+    fn text_on_rule_colors_is_readable() {
+        for rule in RuleColor::ALL {
+            let light = rule_color(rule, false);
+            let part = |v: f32| v * 0.2;
+            let text = RGBA::new(
+                part(light.red()),
+                part(light.green()),
+                part(light.blue()),
+                1.0,
+            );
+            let contrasts = [
+                contrast(luminance(text), luminance(light)),
+                contrast(1.0, luminance(rule_color(rule, true))),
+            ];
+            assert!(
+                contrasts.iter().all(|c| *c >= 4.5),
+                "{rule:?} {contrasts:?}"
+            );
         }
     }
 }

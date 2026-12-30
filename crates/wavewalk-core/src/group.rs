@@ -257,10 +257,11 @@ impl Totals {
         totals
     }
 
-    /// For example `2.4 GHz, 5 GHz`.
+    /// For example `2.4, 5 GHz`. Empty if none is known.
     pub fn bands(&self) -> String {
         let bands: Vec<_> = self.channels.keys().map(Band::to_string).collect();
-        bands.join(", ")
+        // The unit is needed only once.
+        bands.join(", ").replace(" GHz,", ",")
     }
 
     /// For example `1, 6, 36`, from low to high frequencies.
@@ -441,7 +442,7 @@ mod tests {
         rows[2].signal = Some(crate::Signal::Mbm(-4000));
         let totals = Totals::new(&rows);
         assert_eq!((totals.count, totals.strongest_dbm), (4, Some(-40.0)));
-        assert_eq!(totals.bands(), "2.4 GHz, 5 GHz");
+        assert_eq!(totals.bands(), "2.4, 5 GHz");
         assert_eq!(totals.channels(), "1, 6, 36");
         assert_eq!(Totals::new(&rows[1..2]).strongest_dbm, None);
     }

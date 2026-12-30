@@ -5,102 +5,161 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
 };
 
 use gtk::{gio, glib, glib::BoxedAnyObject, pango, prelude::*};
-use wavewalk_core::{Bssid, State};
+use wavewalk_core::{AccessPoints, Bssid, Field, Filter, Group, GroupKey, Grouping, State, Totals};
 
 use crate::{
     palette::{self, Palette},
-    row::{self, Clock, Column, Context, NOT_REPORTED, Row},
+    row::{self, Clock, Context, NOT_REPORTED, Row},
+    settings::{Layout, Rule, RuleColor},
 };
 
-/// What one item of the list model holds.
+/// What the item of a network holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub row: Row,
     /// Number of the color.
     pub color: usize,
+    /// Position of the coloring rule that matches.
+    pub rule: Option<usize>,
+}
+
+/// What the item of a group holds.
+#[derive(Debug, Clone, PartialEq)]
+struct GroupEntry {
+    title: String,
+    totals: Totals,
+    /// The strongest member, by which groups are sorted.
+    best: Option<Row>,
+    /// The items of its members.
+    members: gio::ListStore,
+}
+
+/// Which networks are shown.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Criteria {
+    /// From [`row::normalize`].
+    query: String,
+    /// All must match.
+    filters: Vec<Filter>,
+}
+
+impl Criteria {
+    fn matches(&self, row: &Row, offset_db: f64) -> bool {
+        (self.query.is_empty() || row.matches(&self.query))
+            && self.filters.iter().all(|f| f.matches(row, offset_db))
+    }
+}
+
+/// What cells need besides their item.
+struct Shared {
+    context: Cell<Context>,
+    rules: RefCell<Vec<Rule>>,
 }
 
 pub struct Table {
     view: gtk::ColumnView,
     scroller: gtk::ScrolledWindow,
-    store: gio::ListStore,
-    /// Finds the item of a network.
+    /// Networks, or groups of them.
+    root: gio::ListStore,
+    /// Finds the item of a network, shown or not.
     items: RefCell<HashMap<Bssid, BoxedAnyObject>>,
-    filter: gtk::CustomFilter,
-    query: Rc<RefCell<String>>,
+    groups: RefCell<HashMap<GroupKey, BoxedAnyObject>>,
+    grouping: Cell<Grouping>,
+    access_points: RefCell<AccessPoints>,
+    criteria: RefCell<Criteria>,
+    shown: Cell<usize>,
     selection: gtk::MultiSelection,
-    columns: Vec<(Column, gtk::ColumnViewColumn, Cells)>,
-    context: Rc<Cell<Context>>,
+    columns: Vec<Column>,
+    /// The program changes the columns, not the user.
+    is_arranging_columns: Rc<Cell<bool>>,
+    shared: Rc<Shared>,
     palette: RefCell<Palette>,
 }
 
-/// The cells of one column that show a network at the moment. GTK creates only
-/// about as many as fit on the screen.
-type Cells = Rc<RefCell<HashSet<gtk::ColumnViewCell>>>;
+struct Column {
+    field: Field,
+    widget: gtk::ColumnViewColumn,
+    cells: Cells,
+}
+
+/// The cells of one column that show something at the moment. GTK creates only
+/// a limited number. Each comes with the color of the rule that marks it.
+type Cells = Rc<RefCell<HashMap<gtk::ColumnViewCell, Mark>>>;
+type Mark = Option<RuleColor>;
 
 impl Table {
     pub fn new(context: Context) -> Self {
-        let context = Rc::new(Cell::new(context));
-        let store = gio::ListStore::new::<BoxedAnyObject>();
-        let query = Rc::new(RefCell::new(String::new()));
-        let filter = gtk::CustomFilter::new({
-            let query = query.clone();
-            move |item| {
-                let query = query.borrow();
-                query.is_empty() || entry(item).is_some_and(|e| e.row.matches(&query))
-            }
+        let shared = Rc::new(Shared {
+            context: Cell::new(context),
+            rules: RefCell::default(),
         });
-        let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
-        let sorted = gtk::SortListModel::new(Some(filtered), None::<gtk::Sorter>);
+        let root = gio::ListStore::new::<BoxedAnyObject>();
+        let tree = gtk::TreeListModel::new(root.clone(), false, true, |item| {
+            let item = item.downcast_ref::<BoxedAnyObject>()?;
+            let group = item.try_borrow::<GroupEntry>().ok()?;
+            Some(group.members.clone().upcast())
+        });
+        let sorted = gtk::SortListModel::new(Some(tree), None::<gtk::Sorter>);
         let selection = gtk::MultiSelection::new(Some(sorted.clone()));
         let view = gtk::ColumnView::builder()
             .model(&selection)
             .show_row_separators(true)
-            .reorderable(false)
+            .reorderable(true)
             .css_classes(["data-table"])
             .build();
         view.update_property(&[gtk::accessible::Property::Label("Networks")]);
 
         let mut columns = Vec::new();
-        for column in Column::ALL {
+        for field in Field::ALL {
             let cells = Cells::default();
-            let factory = factory(column, &cells, &context);
             let widget = gtk::ColumnViewColumn::builder()
-                .title(column.title(0.0))
-                .factory(&factory)
+                .title(row::header(field, 0.0))
+                .factory(&factory(field, &cells, &shared))
                 .resizable(true)
-                .expand(column == Column::Name)
-                .sorter(&sorter(column))
+                .expand(field == Field::Name)
+                .sorter(&sorter(field))
+                .visible(false)
                 .build();
             view.append_column(&widget);
-            if column == Column::Signal {
+            if field == Field::Signal {
                 view.sort_by_column(Some(&widget), gtk::SortType::Descending);
             }
-            columns.push((column, widget, cells));
+            columns.push(Column {
+                field,
+                widget,
+                cells,
+            });
         }
-        sorted.set_sorter(view.sorter().as_ref());
+        // Groups are sorted among each other, and networks within a group.
+        sorted.set_sorter(Some(&gtk::TreeListRowSorter::new(view.sorter())));
 
         let scroller = gtk::ScrolledWindow::builder()
             .child(&view)
             .vexpand(true)
             .build();
-        Self {
+        let this = Self {
             view,
             scroller,
-            store,
+            root,
             items: RefCell::default(),
-            filter,
-            query,
+            groups: RefCell::default(),
+            grouping: Cell::default(),
+            access_points: RefCell::default(),
+            criteria: RefCell::default(),
+            shown: Cell::new(0),
             selection,
             columns,
-            context,
+            is_arranging_columns: Rc::default(),
+            shared,
             palette: RefCell::default(),
-        }
+        };
+        this.set_layout(&Layout::default());
+        this
     }
 
     pub fn widget(&self) -> &gtk::ScrolledWindow {
@@ -115,27 +174,25 @@ impl Table {
         self.items.borrow().len()
     }
 
-    /// Networks that match the search.
-    pub fn visible(&self) -> u32 {
-        self.selection.n_items()
+    /// Networks that match search and filters.
+    pub fn shown(&self) -> usize {
+        self.shown.get()
     }
+
+    // Content
 
     pub fn update(&self, rows: Vec<Row>, removed: impl IntoIterator<Item = Bssid>) {
         let mut changed = HashSet::new();
-        let mut added = Vec::new();
         {
             let mut items = self.items.borrow_mut();
             let mut palette = self.palette.borrow_mut();
             for bssid in removed {
-                if let Some(item) = items.remove(&bssid)
-                    && let Some(position) = self.store.find(&item)
-                {
-                    self.store.remove(position);
-                }
+                items.remove(&bssid);
             }
             for row in rows {
                 let new = Entry {
                     color: palette.assign(&row),
+                    rule: self.rule_for(&row),
                     row,
                 };
                 match items.get(&new.row.bssid) {
@@ -147,10 +204,7 @@ impl Table {
                         }
                     }
                     None => {
-                        let bssid = new.row.bssid;
-                        let item = BoxedAnyObject::new(new);
-                        items.insert(bssid, item.clone());
-                        added.push(item);
+                        items.insert(new.row.bssid, BoxedAnyObject::new(new));
                     }
                 }
             }
@@ -160,17 +214,15 @@ impl Table {
         // The list follows its first visible row. At the top, that would
         // scroll away from the new strongest network.
         let was_at_top = self.scroller.vadjustment().value() <= 0.0;
-        self.store.extend_from_slice(&added);
+        self.arrange();
         if !changed.is_empty() {
-            if !self.query.borrow().is_empty() {
-                self.filter.changed(gtk::FilterChange::Different);
-            }
-            if let Some(sorter) = self.view.sorter() {
-                sorter.changed(gtk::SorterChange::Different);
+            // Groups are sorted already.
+            if self.grouping.get() == Grouping::None {
+                self.sort();
             }
             self.render(|entry| changed.contains(&entry.row.bssid), |_| true);
         }
-        if was_at_top && self.visible() > 0 {
+        if was_at_top && self.selection.n_items() > 0 {
             self.view
                 .scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
         }
@@ -178,55 +230,221 @@ impl Table {
 
     pub fn clear(&self) {
         self.items.borrow_mut().clear();
-        self.store.remove_all();
+        self.arrange();
     }
 
     pub fn search(&self, text: &str) {
-        let text = row::normalize(text);
-        if *self.query.borrow() == text {
-            return;
+        let mut criteria = self.criteria.borrow().clone();
+        criteria.query = row::normalize(text);
+        self.set_criteria(criteria);
+    }
+
+    /// Shows only networks that match all of them.
+    pub fn set_filters(&self, filters: Vec<Filter>) {
+        let mut criteria = self.criteria.borrow().clone();
+        criteria.filters = filters;
+        self.set_criteria(criteria);
+    }
+
+    fn set_criteria(&self, criteria: Criteria) {
+        if *self.criteria.borrow() != criteria {
+            self.criteria.replace(criteria);
+            self.arrange();
         }
-        self.query.replace(text);
-        self.filter.changed(gtk::FilterChange::Different);
+    }
+
+    pub fn set_grouping(&self, grouping: Grouping) {
+        if self.grouping.replace(grouping) != grouping {
+            self.arrange();
+        }
+    }
+
+    pub fn set_rules(&self, rules: Vec<Rule>) {
+        self.shared.rules.replace(rules);
+        self.apply_rules();
+        self.render(|_| true, |_| true);
+    }
+
+    fn rule_for(&self, row: &Row) -> Option<usize> {
+        let offset_db = self.shared.context.get().offset_db;
+        let rules = self.shared.rules.borrow();
+        rules.iter().position(|r| r.filter.matches(row, offset_db))
+    }
+
+    fn apply_rules(&self) {
+        for item in self.items.borrow().values() {
+            let mut entry = item.borrow_mut::<Entry>();
+            entry.rule = self.rule_for(&entry.row);
+        }
+    }
+
+    /// Puts the items that match into the lists, or into groups. Items that
+    /// stay are not touched.
+    fn arrange(&self) {
+        let selected = self.selected_bssids();
+        let shown: HashMap<Bssid, BoxedAnyObject> = {
+            let criteria = self.criteria.borrow();
+            let offset_db = self.shared.context.get().offset_db;
+            let items = self.items.borrow();
+            let matching = items
+                .iter()
+                .filter(|(_, item)| criteria.matches(&item.borrow::<Entry>().row, offset_db));
+            matching.map(|(b, item)| (*b, item.clone())).collect()
+        };
+        self.shown.set(shown.len());
+
+        let found = {
+            let entries: Vec<_> = shown.values().map(|i| i.borrow::<Entry>()).collect();
+            let rows = entries.iter().map(|e| &e.row);
+            let access_points = &mut *self.access_points.borrow_mut();
+            self.grouping.get().groups(rows, access_points)
+        };
+        if self.grouping.get() == Grouping::None {
+            sync(&self.root, shown.values().cloned().collect());
+            self.groups.borrow_mut().clear();
+        } else {
+            let groups: HashMap<_, _> = found
+                .into_iter()
+                .map(|group| (group.key.clone(), self.fill_group(group, &shown)))
+                .collect();
+            sync(&self.root, groups.values().cloned().collect());
+            self.groups.replace(groups);
+            self.sort();
+            self.render_groups();
+        }
+
+        // A network that changed its group has a new row.
+        let missing: BTreeSet<_> = selected
+            .difference(&self.selected_bssids())
+            .filter(|bssid| shown.contains_key(bssid))
+            .copied()
+            .collect();
+        for position in 0..self.selection.n_items() {
+            if missing.is_empty() {
+                break;
+            }
+            let bssid = self.item(position).and_then(|i| entry(&i));
+            if bssid.is_some_and(|e| missing.contains(&e.row.bssid)) {
+                self.selection.select_item(position, false);
+            }
+        }
+    }
+
+    /// The item of a group, the known one if there is one.
+    fn fill_group(&self, group: Group, items: &HashMap<Bssid, BoxedAnyObject>) -> BoxedAnyObject {
+        let members: Vec<_> = group
+            .members
+            .iter()
+            .filter_map(|bssid| items.get(bssid).cloned())
+            .collect();
+        let rows: Vec<Row> = members
+            .iter()
+            .map(|item| item.borrow::<Entry>().row.clone())
+            .collect();
+        let known = self.groups.borrow().get(&group.key).cloned();
+        let store = known
+            .as_ref()
+            .map_or_else(gio::ListStore::new::<BoxedAnyObject>, |item| {
+                item.borrow::<GroupEntry>().members.clone()
+            });
+        sync(&store, members);
+        let new = GroupEntry {
+            title: group.title,
+            totals: Totals::new(&rows),
+            best: rows.into_iter().max_by(|a, b| Field::Signal.compare(a, b)),
+            members: store,
+        };
+        match known {
+            Some(item) => {
+                item.replace(new);
+                item
+            }
+            None => BoxedAnyObject::new(new),
+        }
+    }
+
+    fn sort(&self) {
+        if let Some(sorter) = self.view.sorter() {
+            sorter.changed(gtk::SorterChange::Different);
+        }
     }
 
     pub fn set_offset(&self, offset_db: f64) {
-        self.context.set(Context {
+        self.shared.context.set(Context {
             offset_db,
-            ..self.context.get()
+            ..self.shared.context.get()
         });
-        for (column, widget, _) in &self.columns {
-            if *column == Column::Signal {
-                widget.set_title(Some(&column.title(offset_db)));
-            }
+        if let Some(column) = self.columns.iter().find(|c| c.field == Field::Signal) {
+            column
+                .widget
+                .set_title(Some(&row::header(Field::Signal, offset_db)));
         }
-        self.render(|_| true, |column| column == Column::Signal);
+        // Filters and rules look at the signal that is shown.
+        self.apply_rules();
+        self.arrange();
+        self.render(|_| true, |_| true);
+        self.render_groups();
     }
 
     pub fn set_clock(&self, clock: Clock) {
-        self.context.set(Context {
+        self.shared.context.set(Context {
             clock,
-            ..self.context.get()
+            ..self.shared.context.get()
         });
-        self.render(|_| true, |column| column == Column::LastSeen);
+        self.render(
+            |_| true,
+            |field| matches!(field, Field::LastSeen | Field::FirstSeen),
+        );
+    }
+
+    // Selection
+
+    fn item(&self, position: u32) -> Option<glib::Object> {
+        let row = self.selection.item(position)?;
+        row.downcast_ref::<gtk::TreeListRow>()?.item()
     }
 
     /// Selects the first row, but only if nothing is selected.
     pub fn select_first(&self) {
-        if self.visible() > 0 && self.selection.selection().is_empty() {
+        if self.selection.n_items() > 0 && self.selection.selection().is_empty() {
             self.selection.select_item(0, true);
         }
     }
 
-    /// From top to bottom.
+    /// From top to bottom. A group stands for its members.
     pub fn selected(&self) -> Vec<Entry> {
         let selected = self.selection.selection();
+        let mut seen = HashSet::new();
+        let mut result = Vec::new();
+        for nth in 0..u32::try_from(selected.size()).unwrap_or(u32::MAX) {
+            let Some(item) = self.item(selected.nth(nth)) else {
+                continue;
+            };
+            let mut entries: Vec<_> = match (entry(&item), group(&item)) {
+                (Some(entry), _) => vec![entry],
+                (_, Some(group)) => group
+                    .members
+                    .iter::<glib::Object>()
+                    .flatten()
+                    .filter_map(|member| entry(&member))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            entries.sort_by(|a, b| Field::Signal.compare(&b.row, &a.row));
+            result.extend(entries.into_iter().filter(|e| seen.insert(e.row.bssid)));
+        }
+        result
+    }
+
+    /// Only rows of networks, not of groups.
+    fn selected_bssids(&self) -> BTreeSet<Bssid> {
+        let selected = self.selection.selection();
         (0..u32::try_from(selected.size()).unwrap_or(u32::MAX))
-            .filter_map(|nth| entry(&self.selection.item(selected.nth(nth))?))
+            .filter_map(|nth| Some(entry(&self.item(selected.nth(nth))?)?.row.bssid))
             .collect()
     }
 
-    /// All networks, whether they match the search or not. No order.
+    /// All networks, whether they are shown or not. No order.
     pub fn entries(&self) -> Vec<Entry> {
         let items = self.items.borrow();
         items
@@ -235,20 +453,155 @@ impl Table {
             .collect()
     }
 
-    fn render(&self, which: impl Fn(&Entry) -> bool, columns: impl Fn(Column) -> bool) {
-        for (column, _, cells) in &self.columns {
-            if !columns(*column) {
-                continue;
-            }
-            for cell in cells.borrow().iter() {
-                if let Some(item) = cell.item().and_downcast::<BoxedAnyObject>() {
-                    let entry = item.borrow::<Entry>();
-                    if which(&entry) {
-                        render(*column, cell, &entry, &self.context.get());
-                    }
+    /// How many networks a filter matches, whether they are shown or not.
+    pub fn count(&self, filter: &Filter) -> usize {
+        let offset_db = self.shared.context.get().offset_db;
+        let items = self.items.borrow();
+        items
+            .values()
+            .filter(|item| filter.matches(&item.borrow::<Entry>().row, offset_db))
+            .count()
+    }
+
+    /// The networks that are shown, also those in closed groups, in the order
+    /// of the sorted column.
+    pub fn shown_rows(&self) -> Vec<Row> {
+        let offset_db = self.shared.context.get().offset_db;
+        let criteria = self.criteria.borrow();
+        let mut items: Vec<_> = self.items.borrow().values().cloned().collect();
+        items.retain(|item| criteria.matches(&item.borrow::<Entry>().row, offset_db));
+        // Equal ones always come in the same order.
+        items.sort_by_key(|item| item.borrow::<Entry>().row.bssid);
+        if let Some(sorter) = self.view.sorter() {
+            items.sort_by(|a, b| sorter.compare(a, b).into());
+        }
+        items
+            .iter()
+            .map(|item| item.borrow::<Entry>().row.clone())
+            .collect()
+    }
+
+    // Columns
+
+    /// The columns as they are now, without a name.
+    pub fn layout(&self) -> Layout {
+        let mut layout = Layout {
+            columns: Vec::new(),
+            ..Layout::default()
+        };
+        let widgets = self.view.columns();
+        for widget in widgets.iter::<glib::Object>().flatten() {
+            let column = self.columns.iter().find(|c| widget == c.widget);
+            if let Some(Column { field, widget, .. }) = column
+                && widget.is_visible()
+            {
+                layout.columns.push(*field);
+                if widget.fixed_width() > 0 {
+                    layout.widths.insert(*field, widget.fixed_width());
                 }
             }
         }
+        layout
+    }
+
+    pub fn set_layout(&self, layout: &Layout) {
+        self.is_arranging_columns.set(true);
+        for column in &self.columns {
+            column
+                .widget
+                .set_visible(layout.columns.contains(&column.field));
+            let width = layout.widths.get(&column.field);
+            column.widget.set_fixed_width(width.copied().unwrap_or(-1));
+        }
+        for (field, position) in layout.columns.iter().zip(0..) {
+            if let Some(column) = self.columns.iter().find(|c| c.field == *field) {
+                let there = self.view.columns().item(position);
+                if there.is_none_or(|there| there != column.widget) {
+                    self.view.insert_column(position, &column.widget);
+                }
+            }
+        }
+        self.is_arranging_columns.set(false);
+    }
+
+    /// Calls when the user moves or resizes a column.
+    pub fn connect_layout_changed(&self, changed: impl Fn() + 'static) {
+        let is_arranging = self.is_arranging_columns.clone();
+        let changed = Rc::new(move || {
+            if !is_arranging.get() {
+                changed();
+            }
+        });
+        self.view.columns().connect_items_changed({
+            let changed = changed.clone();
+            move |_, _, _, _| changed()
+        });
+        for column in &self.columns {
+            let changed = changed.clone();
+            column.widget.connect_fixed_width_notify(move |_| changed());
+        }
+    }
+
+    // Cells
+
+    fn render(&self, which: impl Fn(&Entry) -> bool, fields: impl Fn(Field) -> bool) {
+        for column in self.columns.iter().filter(|c| fields(c.field)) {
+            for (cell, mark) in column.cells.borrow_mut().iter_mut() {
+                let Some(item) = cell_item(cell) else {
+                    continue;
+                };
+                if let Ok(entry) = item.try_borrow::<Entry>()
+                    && which(&entry)
+                {
+                    render(column.field, cell, mark, &entry, &self.shared);
+                }
+            }
+        }
+    }
+
+    fn render_groups(&self) {
+        for column in &self.columns {
+            for (cell, mark) in column.cells.borrow_mut().iter_mut() {
+                let Some(item) = cell_item(cell) else {
+                    continue;
+                };
+                if let Ok(group) = item.try_borrow::<GroupEntry>() {
+                    render_group(column.field, cell, mark, &group, &self.shared);
+                }
+            }
+        }
+    }
+}
+
+/// Makes a list hold these items. Those that stay keep their place.
+fn sync(store: &gio::ListStore, items: Vec<BoxedAnyObject>) {
+    let wanted: HashSet<_> = items.iter().cloned().collect();
+    let is_wanted = |item: glib::Object| {
+        item.downcast_ref::<BoxedAnyObject>()
+            .is_some_and(|item| wanted.contains(item))
+    };
+    if !store.iter::<glib::Object>().flatten().any(is_wanted) {
+        // Much faster than one by one.
+        store.splice(0, store.n_items(), &items);
+        return;
+    }
+    let mut present = HashSet::new();
+    let mut position = store.n_items();
+    while position > 0 {
+        position -= 1;
+        match store.item(position).and_downcast::<BoxedAnyObject>() {
+            Some(item) if wanted.contains(&item) => {
+                present.insert(item);
+            }
+            _ => store.remove(position),
+        }
+    }
+    let new: Vec<_> = items
+        .into_iter()
+        .filter(|item| !present.contains(item))
+        .collect();
+    if !new.is_empty() {
+        store.extend_from_slice(&new);
     }
 }
 
@@ -257,60 +610,145 @@ fn entry(item: &glib::Object) -> Option<Entry> {
     item.try_borrow::<Entry>().ok().map(|e| e.clone())
 }
 
-fn sorter(column: Column) -> gtk::CustomSorter {
+fn group(item: &glib::Object) -> Option<GroupEntry> {
+    let item = item.downcast_ref::<BoxedAnyObject>()?;
+    item.try_borrow::<GroupEntry>().ok().map(|g| g.clone())
+}
+
+/// The item itself. Copying its content for each cell would take too long.
+fn cell_item(cell: &gtk::ColumnViewCell) -> Option<BoxedAnyObject> {
+    let row = cell.item().and_downcast::<gtk::TreeListRow>()?;
+    row.item().and_downcast()
+}
+
+fn sorter(field: Field) -> gtk::CustomSorter {
     gtk::CustomSorter::new(move |a, b| {
         let item = |o: &glib::Object| o.downcast_ref::<BoxedAnyObject>().cloned();
         let (Some(a), Some(b)) = (item(a), item(b)) else {
             return gtk::Ordering::Equal;
         };
-        let (a, b) = (a.borrow::<Entry>(), b.borrow::<Entry>());
-        column.compare(&a.row, &b.row).into()
+        if let (Ok(a), Ok(b)) = (a.try_borrow::<Entry>(), b.try_borrow::<Entry>()) {
+            return field.compare(&a.row, &b.row).into();
+        }
+        let (Ok(a), Ok(b)) = (a.try_borrow::<GroupEntry>(), b.try_borrow::<GroupEntry>()) else {
+            return gtk::Ordering::Equal;
+        };
+        let by_title = || row::normalize(&a.title).cmp(&row::normalize(&b.title));
+        match (field, &a.best, &b.best) {
+            (Field::Name, ..) => by_title().into(),
+            (_, Some(best_a), Some(best_b)) => {
+                field.compare(best_a, best_b).then_with(by_title).into()
+            }
+            _ => gtk::Ordering::Equal,
+        }
     })
 }
 
-fn factory(
-    column: Column,
-    cells: &Cells,
-    context: &Rc<Cell<Context>>,
-) -> gtk::SignalListItemFactory {
+fn factory(field: Field, cells: &Cells, shared: &Rc<Shared>) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(move |_, cell| {
-        if let Some(cell) = cell.downcast_ref::<gtk::ColumnViewCell>() {
-            cell.set_child(Some(&cell_widget(column)));
+    factory.connect_setup({
+        let shared = shared.clone();
+        move |_, cell| {
+            if let Some(cell) = cell.downcast_ref::<gtk::ColumnViewCell>() {
+                let child = cell_widget(field);
+                explain(field, &child, cell, &shared);
+                cell.set_child(Some(&child));
+            }
         }
     });
     factory.connect_bind({
-        let (cells, context) = (cells.clone(), context.clone());
+        let (cells, shared) = (cells.clone(), shared.clone());
         move |_, cell| {
-            if let Some(cell) = cell.downcast_ref::<gtk::ColumnViewCell>()
-                && let Some(entry) = cell.item().as_ref().and_then(entry)
-            {
-                render(column, cell, &entry, &context.get());
-                cells.borrow_mut().insert(cell.clone());
+            let Some(cell) = cell.downcast_ref::<gtk::ColumnViewCell>() else {
+                return;
+            };
+            if let Some(expander) = cell.child().and_downcast::<gtk::TreeExpander>() {
+                expander.set_list_row(cell.item().and_downcast::<gtk::TreeListRow>().as_ref());
             }
+            let Some(item) = cell_item(cell) else { return };
+            let mut mark = None;
+            if let Ok(entry) = item.try_borrow::<Entry>() {
+                render(field, cell, &mut mark, &entry, &shared);
+            } else if let Ok(group) = item.try_borrow::<GroupEntry>() {
+                render_group(field, cell, &mut mark, &group, &shared);
+            }
+            cells.borrow_mut().insert(cell.clone(), mark);
         }
     });
     factory.connect_unbind({
         let cells = cells.clone();
         move |_, cell| {
             if let Some(cell) = cell.downcast_ref::<gtk::ColumnViewCell>() {
-                cells.borrow_mut().remove(cell);
+                let mark = cells.borrow_mut().remove(cell);
+                // The next item starts without one.
+                if let (Some(mut mark), Some(child)) = (mark, cell.child()) {
+                    mark_cell(&child, &mut mark, None);
+                }
+                if let Some(expander) = cell.child().and_downcast::<gtk::TreeExpander>() {
+                    expander.set_list_row(None);
+                }
             }
         }
     });
     factory
 }
 
-fn cell_widget(column: Column) -> gtk::Widget {
+/// Adds tooltips. They are made when the pointer rests on the cell, because
+/// GTK takes long to change one.
+fn explain(field: Field, child: &gtk::Widget, cell: &gtk::ColumnViewCell, shared: &Rc<Shared>) {
+    child.set_has_tooltip(true);
+    child.connect_query_tooltip({
+        let (cell, shared) = (cell.downgrade(), shared.clone());
+        move |child, _, _, _, tooltip| {
+            let Some(item) = cell.upgrade().and_then(|cell| cell_item(&cell)) else {
+                return false;
+            };
+            let text = if let Ok(group) = item.try_borrow::<GroupEntry>() {
+                let context = shared.context.get();
+                Some(row::group_summary(&group.title, &group.totals, &context))
+            } else {
+                // The full text, but only if it is cut off.
+                let label = match field {
+                    Field::Name => NameCell::new(child).map(|parts| parts.label),
+                    _ => child.clone().downcast().ok(),
+                };
+                label
+                    .filter(|label: &gtk::Label| label.layout().is_ellipsized())
+                    .map(|label| label.text().into())
+            };
+            tooltip.set_text(text.as_deref());
+            text.is_some()
+        }
+    });
+    let Some(NameCell { tag, .. }) = NameCell::new(child) else {
+        return;
+    };
+    tag.set_has_tooltip(true);
+    let (cell, shared) = (cell.downgrade(), shared.clone());
+    tag.connect_query_tooltip(move |_, _, _, _, tooltip| {
+        let item = cell.upgrade().and_then(|cell| cell_item(&cell));
+        let position = item.and_then(|item| item.try_borrow::<Entry>().ok()?.rule);
+        let rules = shared.rules.borrow();
+        let Some(rule) = position.and_then(|position| rules.get(position)) else {
+            return false;
+        };
+        let text = format!("Coloring rule “{}”: {}", rule.name, rule.filter);
+        tooltip.set_text(Some(&text));
+        true
+    });
+}
+
+fn cell_widget(field: Field) -> gtk::Widget {
+    let is_numeric = row::is_numeric(field);
     let label = gtk::Label::builder()
-        .xalign(if column.is_numeric() { 1.0 } else { 0.0 })
+        .xalign(if is_numeric { 1.0 } else { 0.0 })
         .single_line_mode(true)
         .build();
-    if column.is_numeric() || column == Column::LastSeen {
+    if is_numeric || matches!(field, Field::LastSeen | Field::FirstSeen) {
         label.add_css_class("numeric");
     }
-    match column {
-        Column::Name => {
+    match field {
+        Field::Name => {
             label.set_ellipsize(pango::EllipsizeMode::End);
             label.set_width_chars(16);
             label.set_hexpand(true);
@@ -321,6 +759,12 @@ fn cell_widget(column: Column) -> gtk::Widget {
                 .css_classes(["swatch"])
                 .accessible_role(gtk::AccessibleRole::Presentation)
                 .build();
+            let tag = gtk::Label::builder()
+                .ellipsize(pango::EllipsizeMode::End)
+                .max_width_chars(16)
+                .valign(gtk::Align::Center)
+                .css_classes(["rule-tag", "caption"])
+                .build();
             let connected = gtk::Image::builder()
                 .icon_name("emblem-ok-symbolic")
                 .tooltip_text("This computer is connected to it")
@@ -329,10 +773,15 @@ fn cell_widget(column: Column) -> gtk::Widget {
             let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             content.append(&swatch);
             content.append(&label);
+            content.append(&tag);
             content.append(&connected);
-            content.upcast()
+            gtk::TreeExpander::builder()
+                .child(&content)
+                .indent_for_icon(false)
+                .build()
+                .upcast()
         }
-        Column::Signal => {
+        Field::Signal => {
             let bar = gtk::LevelBar::builder()
                 .min_value(0.0)
                 .max_value(60.0)
@@ -350,75 +799,293 @@ fn cell_widget(column: Column) -> gtk::Widget {
             content.append(&label);
             content.upcast()
         }
-        Column::Vendor => {
-            label.set_ellipsize(pango::EllipsizeMode::End);
-            label.set_width_chars(10);
-            label.set_max_width_chars(12);
-            label.upcast()
-        }
-        Column::Bssid => {
+        Field::Bssid | Field::MultiLinkDevice => {
             label.add_css_class("monospace");
             label.upcast()
         }
-        _ => label.upcast(),
+        _ => {
+            // Texts of any length, some of them from strangers.
+            let chars = match field {
+                Field::Vendor => Some((10, 12)),
+                Field::KeyManagement | Field::Ciphers | Field::DeviceName | Field::Rates => {
+                    Some((8, 20))
+                }
+                // Groups list several.
+                Field::Channel => Some((3, 12)),
+                _ => None,
+            };
+            if let Some((least, most)) = chars {
+                label.set_ellipsize(pango::EllipsizeMode::End);
+                label.set_width_chars(least);
+                label.set_max_width_chars(most);
+            }
+            label.upcast()
+        }
+    }
+}
+
+/// The parts of a cell with a name.
+struct NameCell {
+    swatch: gtk::Widget,
+    label: gtk::Label,
+    tag: gtk::Label,
+    connected: gtk::Widget,
+}
+
+impl NameCell {
+    fn new(child: &gtk::Widget) -> Option<Self> {
+        let content = child.downcast_ref::<gtk::TreeExpander>()?.child()?;
+        let swatch = content.first_child()?;
+        let label = swatch.next_sibling()?.downcast::<gtk::Label>().ok()?;
+        let tag = label.next_sibling()?.downcast::<gtk::Label>().ok()?;
+        Some(Self {
+            connected: tag.next_sibling()?,
+            swatch,
+            label,
+            tag,
+        })
     }
 }
 
 /// Sets only what differs, because GTK redraws what is set.
-fn render(column: Column, cell: &gtk::ColumnViewCell, entry: &Entry, context: &Context) {
+fn render(
+    field: Field,
+    cell: &gtk::ColumnViewCell,
+    mark: &mut Mark,
+    entry: &Entry,
+    shared: &Shared,
+) {
     let Some(child) = cell.child() else {
         return;
     };
     let row = &entry.row;
-    let label = match column {
-        Column::Name => {
-            let Some(swatch) = child.first_child() else {
+    let context = shared.context.get();
+    let rules = shared.rules.borrow();
+    let rule = entry.rule.and_then(|position| rules.get(position));
+    let tint = rule
+        .filter(|rule| rule.filter.fields().contains(&field))
+        .map(|rule| rule.color);
+    mark_cell(&child, mark, tint);
+
+    let label = match field {
+        Field::Name => {
+            let Some(parts) = NameCell::new(&child) else {
                 return;
             };
+            parts.swatch.set_visible(true);
             let class = palette::css_class(entry.color);
-            if !swatch.has_css_class(&class) {
-                for old in palette::css_classes() {
-                    swatch.remove_css_class(&old);
+            if !parts.swatch.has_css_class(class) {
+                parts.swatch.set_css_classes(&["swatch", class]);
+            }
+            // Color alone would not tell everyone.
+            parts.tag.set_visible(rule.is_some());
+            if let Some(rule) = rule {
+                palette::mark(parts.tag.upcast_ref(), Some(rule.color));
+                if parts.tag.text() != rule.name {
+                    parts.tag.set_text(&rule.name);
                 }
-                swatch.add_css_class(&class);
             }
-            if let Some(connected) = child.last_child() {
-                connected.set_visible(row.associated);
-            }
-            swatch.next_sibling()
+            parts.connected.set_visible(row.associated);
+            parts.label.remove_css_class("heading");
+            Some(parts.label)
         }
-        Column::Signal => {
-            let bar = child.first_child().and_downcast::<gtk::LevelBar>();
-            if let Some(bar) = bar {
-                // Not visible instead of empty: an empty bar looks like 0.
-                bar.set_opacity(if row.dbm().is_some() { 1.0 } else { 0.0 });
-                let level = row.dbm().map_or(0.0, |v| v + context.offset_db + 95.0);
-                bar.set_value(level.clamp(0.0, 60.0));
-            }
-            child.last_child()
+        Field::Signal => {
+            set_bar(&child, row.dbm().map(|dbm| dbm + context.offset_db));
+            child.last_child().and_downcast()
         }
-        _ => Some(child),
+        _ => child.downcast().ok(),
     };
-    let Some(label) = label.and_downcast::<gtk::Label>() else {
+    let Some(label) = label else {
         return;
     };
-    let text = column.text(row, context);
+    let text = row::text(field, row, &context);
     let is_dim = text.is_none()
         || row.state == State::Stale
-        || column == Column::Name && !row.has_name()
-        || column == Column::Vendor && row.vendor.is_none();
+        || field == Field::Name && !row.has_name()
+        || field == Field::Vendor && row.vendor.is_none();
+    let text = text.as_deref().unwrap_or(NOT_REPORTED);
+    set_text(&label, text, is_dim);
+}
+
+fn render_group(
+    field: Field,
+    cell: &gtk::ColumnViewCell,
+    mark: &mut Mark,
+    group: &GroupEntry,
+    shared: &Shared,
+) {
+    let Some(child) = cell.child() else {
+        return;
+    };
+    let context = shared.context.get();
+    mark_cell(&child, mark, None);
+    let label = match field {
+        Field::Name => {
+            let Some(parts) = NameCell::new(&child) else {
+                return;
+            };
+            parts.swatch.set_visible(false);
+            parts.tag.set_visible(false);
+            parts.connected.set_visible(false);
+            parts.label.add_css_class("heading");
+            Some(parts.label)
+        }
+        Field::Signal => {
+            let strongest = group.totals.strongest_dbm;
+            set_bar(&child, strongest.map(|dbm| dbm + context.offset_db));
+            child.last_child().and_downcast()
+        }
+        _ => child.downcast().ok(),
+    };
+    let Some(label) = label else {
+        return;
+    };
+    let text = row::group_text(field, &group.title, &group.totals, &context);
+    let is_dim = field == Field::Signal && group.totals.strongest_dbm.is_none();
+    set_text(&label, &text, is_dim);
+}
+
+fn set_text(label: &gtk::Label, text: &str, is_dim: bool) {
     if is_dim {
         label.add_css_class("dim-label");
     } else {
         label.remove_css_class("dim-label");
     }
-    let text = text.as_deref().unwrap_or(NOT_REPORTED);
     if label.text() != text {
         // Never `set_markup`: names are chosen by strangers.
         label.set_text(text);
-        if matches!(column, Column::Name | Column::Vendor) {
-            // The full text, for when it is cut off.
-            label.set_tooltip_text(Some(text));
+    }
+}
+
+/// `dbm` includes the antenna offset.
+fn set_bar(child: &gtk::Widget, dbm: Option<f64>) {
+    if let Some(bar) = child.first_child().and_downcast::<gtk::LevelBar>() {
+        // Not visible instead of empty: an empty bar looks like 0.
+        bar.set_opacity(if dbm.is_some() { 1.0 } else { 0.0 });
+        bar.set_value(dbm.map_or(0.0, |dbm| (dbm + 95.0).clamp(0.0, 60.0)));
+    }
+}
+
+/// Colors the whole cell, not only its content.
+fn mark_cell(child: &gtk::Widget, mark: &mut Mark, color: Option<RuleColor>) {
+    if *mark != color
+        && let Some(cell) = child.parent()
+    {
+        palette::mark(&cell, color);
+        *mark = color;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::row::tests::row;
+    use std::time::SystemTime;
+    use wavewalk_core::{Condition, Operand, Operator};
+
+    fn names(table: &Table) -> Vec<String> {
+        table.shown_rows().iter().map(Row::name).collect()
+    }
+
+    fn condition(field: Field, operator: Operator, operand: Operand) -> Filter {
+        Filter::Condition(Condition::new(field, operator, Some(operand)).unwrap())
+    }
+
+    /// One test, because GTK works on one thread only. It needs a display, but
+    /// opens no window.
+    #[test]
+    fn organizes_networks() {
+        if gtk::init().is_err() {
+            eprintln!("skipped: no display");
+            return;
         }
+        let table = Table::new(Context {
+            clock: Clock::Live(SystemTime::UNIX_EPOCH),
+            offset_db: 0.0,
+        });
+        let mut other = row(4, "Other", -80);
+        other.primary_mhz = Some(2412);
+        let rows = vec![
+            row(1, "Home", -50),
+            row(2, "Home", -70),
+            row(3, "", -60),
+            other,
+        ];
+        table.update(rows.clone(), []);
+        assert_eq!(names(&table), ["Home", "Hidden network", "Home", "Other"]);
+        assert_eq!((table.len(), table.shown()), (4, 4));
+
+        // Selection stays with a network when the order changes.
+        table.select_first();
+        table.update(vec![row(1, "Home", -90)], []);
+        let selected = table.selected();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].row.bssid, rows[0].bssid);
+        table.update(vec![row(1, "Home", -50)], []);
+
+        // Search and filters together.
+        table.search("home");
+        assert_eq!(table.shown(), 2);
+        let strong = condition(Field::Signal, Operator::Above, Operand::Number(-60.0));
+        table.set_filters(vec![strong.clone()]);
+        assert_eq!(names(&table), ["Home"]);
+        assert_eq!(table.count(&strong), 1);
+        table.set_offset(15.0);
+        assert_eq!(table.shown(), 2, "filters see the offset");
+        table.set_offset(0.0);
+        table.set_filters(Vec::new());
+        table.search("");
+        assert_eq!(table.shown(), 4);
+
+        // Three groups and four networks, and the selection is kept.
+        table.set_grouping(Grouping::Name);
+        assert_eq!(table.selection.n_items(), 7);
+        assert_eq!(table.selected()[0].row.bssid, rows[0].bssid);
+        let first = table.item(0).and_then(|item| group(&item)).unwrap();
+        assert_eq!((first.title.as_str(), first.totals.count), ("Home", 2));
+        // A selected group stands for its members.
+        table.selection.select_item(0, true);
+        assert_eq!(table.selected().len(), 2);
+        // A closed group stays closed, and is still exported.
+        let closed = table.selection.item(0).and_downcast::<gtk::TreeListRow>();
+        closed.unwrap().set_expanded(false);
+        table.update(vec![row(2, "Home", -55)], []);
+        assert_eq!(table.selection.n_items(), 5);
+        assert_eq!(table.shown_rows().len(), 4);
+        // A network that is gone takes its empty group along.
+        table.update(Vec::new(), [rows[3].bssid]);
+        assert_eq!(table.selection.n_items(), 3);
+        table.set_grouping(Grouping::None);
+        assert_eq!(table.selection.n_items(), 3);
+
+        // The first rule that matches counts.
+        let rule = |color, filter| Rule {
+            name: "x".into(),
+            color,
+            filter,
+        };
+        let home = condition(Field::Name, Operator::Is, Operand::Text("home".into()));
+        table.set_rules(vec![
+            rule(RuleColor::Red, strong),
+            rule(RuleColor::Blue, home),
+        ]);
+        let mut rules: Vec<_> = table.entries().iter().map(|e| e.rule).collect();
+        rules.sort();
+        assert_eq!(rules, [None, Some(0), Some(0)]);
+
+        // Layouts come back as they were set.
+        assert_eq!(table.layout(), Layout::default());
+        let layout = Layout {
+            columns: vec![Field::Rates, Field::Name, Field::Signal],
+            widths: [(Field::Name, 200)].into(),
+            ..Layout::default()
+        };
+        table.set_layout(&layout);
+        assert_eq!(table.layout(), layout);
+        table.set_layout(&Layout::default());
+        assert_eq!(table.layout(), Layout::default());
+
+        table.clear();
+        assert_eq!((table.len(), table.shown()), (0, 0));
     }
 }
