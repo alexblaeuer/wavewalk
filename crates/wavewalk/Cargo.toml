@@ -1,0 +1,19 @@
+[package]
+name = "wavewalk"
+description = "Wi-Fi scanner for GNOME"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+adw.workspace = true
+async-channel.workspace = true
+gtk.workspace = true
+pangocairo.workspace = true
+wavewalk-core.workspace = true
+wavewalk-ie.workspace = true
+wavewalk-source.workspace = true
+
+[lints]
+workspace = true
