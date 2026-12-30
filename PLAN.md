@@ -149,7 +149,7 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
-| 2026-12-30 | The owner approved milestone 4 while the one-hour live test was still running. After 14 minutes: no crash, memory steady at 144 MB. The final result is to be added here |
+| 2026-12-30 | One-hour live test on the ThinkPad passed (61 minutes, virtual display, 18 networks at the end): no crash. Memory went from 144 to 149 MB in one step after 16 minutes and then stayed exactly the same. About 1 % of one processor core. The owner had approved milestone 4 before the test ended |
 | 2026-12-30 | Antenna layout approved by the owner: one dialog "Adapter and Antenna" with adapter facts and profiles. Profiles are kept in memory only until the settings file of milestone 5 |
 | 2026-12-30 | Until their milestones, the lower panel has only Signal and Channels, and the sidebar only counts per band. The remaining views, grouping and quick filters are not shown as empty places |
 | 2026-12-30 | After a failed scan, networks become stale but none is removed, so that a long failure cannot empty the table |
