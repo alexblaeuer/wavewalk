@@ -179,6 +179,7 @@ pub mod tests {
             pmf: None,
             wps: None,
             device_name: None,
+            ap_name: None,
             roaming_k: None,
             roaming_v: None,
             roaming_r: None,

@@ -165,7 +165,7 @@ impl Window {
             .build();
         picker.update_property(&[gtk::accessible::Property::Label("Wi-Fi Adapter")]);
         let search = gtk::SearchEntry::builder()
-            .placeholder_text("Name, BSSID or vendor")
+            .placeholder_text("Name, BSSID, vendor or AP name")
             .width_chars(20)
             .build();
         search.update_property(&[gtk::accessible::Property::Label("Search Networks")]);

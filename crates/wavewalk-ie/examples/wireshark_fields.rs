@@ -9,7 +9,8 @@ use std::{
 };
 
 use wavewalk_ie::{
-    AkmSuite, CipherSuite, Data, McsMap, MultiLinkKind, Rate, SecondaryChannel, Ssid, decode,
+    AkmSuite, ApVendor, CipherSuite, Data, McsMap, MultiLinkKind, Rate, SecondaryChannel, Ssid,
+    decode,
 };
 
 #[path = "../tests/samples/mod.rs"]
@@ -141,6 +142,23 @@ fn fields(bytes: &[u8]) -> Fields {
                 }
                 if let Some(value) = wps.version2 {
                     f.add("wps.ext.version2", value);
+                }
+            }
+            Data::ApName(ap) => {
+                let field = match ap.vendor {
+                    ApVendor::Aerohive => "wlan.vs.aerohive.hostname",
+                    ApVendor::Alcatel => "wlan.vs.alcatel.apname",
+                    ApVendor::Arista => "wlan.vs.arista.ap_name",
+                    ApVendor::Aruba => "wlan.vs.aruba.ap_name",
+                    ApVendor::Cisco => "wlan.cisco.ccx1.name",
+                    ApVendor::Extreme => "wlan.vs.extreme.ap_name",
+                    ApVendor::Fortinet => "wlan.vs.fortinet.system.ap_name",
+                    ApVendor::Mist => "wlan.vs.mist.apname",
+                    ApVendor::Ruckus => "wlan.vs.ruckus.apname",
+                };
+                f.add(field, String::from_utf8_lossy(&ap.name));
+                if let Some(clients) = ap.clients {
+                    f.add("wlan.cisco.ccx1.clients", clients);
                 }
             }
             Data::OweTransition(owe) => f.mac("wlan.wfa.ie.owe.bssid", owe.bssid),

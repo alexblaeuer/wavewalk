@@ -148,3 +148,19 @@ fn frequency_from_the_elements() {
     let wrong = decode(&[3, 1, 200]);
     assert_eq!(primary_frequency(&wrong, Some(2412)), Some(2412));
 }
+
+#[test]
+fn ap_names() {
+    let samples = samples::read(include_str!("../samples/ap-names.txt"));
+    assert_eq!(samples.len(), 9);
+    for s in samples {
+        let names: Vec<_> = decode(&s.elements)
+            .into_iter()
+            .filter_map(|e| match e.data {
+                Data::ApName(name) => name.text(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["Hall 2"], "{}", s.name);
+    }
+}

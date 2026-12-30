@@ -35,19 +35,31 @@ impl fmt::Display for Ssid {
             Self::Hidden => return f.write_str("(hidden)"),
             Self::Name(bytes) => bytes,
         };
-        for chunk in bytes.utf8_chunks() {
-            for c in chunk.valid().chars() {
-                if c == '\\' || is_unsafe(c) {
-                    let mut buffer = [0; 4];
-                    write_hex(f, c.encode_utf8(&mut buffer).as_bytes())?;
-                } else {
-                    f.write_char(c)?;
-                }
-            }
-            write_hex(f, chunk.invalid())?;
-        }
-        Ok(())
+        write_printable(f, bytes)
     }
+}
+
+/// Other texts from the air need the same care as names.
+pub fn printable(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    // Writing to a string cannot fail.
+    let _ = write_printable(&mut text, bytes);
+    text
+}
+
+fn write_printable(f: &mut impl Write, bytes: &[u8]) -> fmt::Result {
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c == '\\' || is_unsafe(c) {
+                let mut buffer = [0; 4];
+                write_hex(f, c.encode_utf8(&mut buffer).as_bytes())?;
+            } else {
+                f.write_char(c)?;
+            }
+        }
+        write_hex(f, chunk.invalid())?;
+    }
+    Ok(())
 }
 
 /// Characters that could send terminal commands, or reorder or hide text.
@@ -56,7 +68,7 @@ fn is_unsafe(c: char) -> bool {
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
-fn write_hex(f: &mut fmt::Formatter<'_>, bytes: &[u8]) -> fmt::Result {
+fn write_hex(f: &mut impl Write, bytes: &[u8]) -> fmt::Result {
     bytes.iter().try_for_each(|b| write!(f, "\\x{b:02x}"))
 }
 

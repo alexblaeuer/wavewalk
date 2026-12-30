@@ -7,6 +7,7 @@
 //!
 //! [`decode`] gives the elements, [`Summary`] what they mean together.
 
+mod ap_name;
 mod element;
 mod management;
 mod phy;
@@ -16,6 +17,7 @@ mod ssid;
 mod summary;
 mod wps;
 
+pub use ap_name::{ApName, ApVendor};
 pub use element::{BssLoad, Country, CountryBand, Data, Element, Rate, Tim, decode};
 pub use management::{
     ExtendedCapabilities, LinkProfile, MobilityDomain, MultiLink, MultiLinkKind, MultipleBssid,
@@ -30,6 +32,6 @@ pub use security::{
     AkmSuite, Auth, CipherSuite, OweTransition, Pmf, Rsn, RsnExtension, Security, SecurityMode,
     Suite,
 };
-pub use ssid::Ssid;
+pub use ssid::{Ssid, printable};
 pub use summary::{Band, Channel, Generation, Summary, Width, channel_number, primary_frequency};
 pub use wps::Wps;

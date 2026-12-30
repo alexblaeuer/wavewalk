@@ -6,7 +6,7 @@ use std::{fmt, time::SystemTime};
 
 use wavewalk_ie::{
     Band, Channel, Data, Element, Generation, MultiLinkKind, Pmf, Rate, Security, SecurityMode,
-    Ssid, channel_number,
+    Ssid, channel_number, printable,
 };
 
 use crate::{Bssid, Network, Signal, State};
@@ -108,6 +108,8 @@ pub struct Row {
     pub pmf: Option<Pmf>,
     pub wps: Option<bool>,
     pub device_name: Option<String>,
+    /// The name that the access point has in its network. Not from WPS.
+    pub ap_name: Option<String>,
     pub roaming_k: Option<bool>,
     pub roaming_v: Option<bool>,
     pub roaming_r: Option<bool>,
@@ -194,6 +196,10 @@ impl From<&Network> for Row {
                 .and_then(|w| w.device_name.as_deref().or(w.model_name.as_deref()))
                 .filter(|name| !name.trim().is_empty())
                 .map(|name| printable(name.as_bytes())),
+            ap_name: find(elements, |d| match d {
+                Data::ApName(name) => name.text(),
+                _ => None,
+            }),
             roaming_k: flag(summary.roaming_k),
             roaming_v: flag(summary.roaming_v),
             roaming_r: flag(summary.roaming_r),
@@ -257,6 +263,7 @@ impl Row {
         let bssid = self.bssid.to_string();
         is_in(&self.name())
             || self.vendor.is_some_and(is_in)
+            || self.ap_name.as_deref().is_some_and(is_in)
             || bssid.contains(query)
             || bssid.replace(':', "-").contains(query)
             || query.len() >= 4 && bssid.replace(':', "").contains(query)
@@ -271,11 +278,6 @@ pub fn normalize(text: &str) -> String {
 /// The first match counts, should an element appear twice.
 fn find<'a, T>(elements: &'a [Element], pick: impl Fn(&'a Data) -> Option<T>) -> Option<T> {
     elements.iter().find_map(|e| pick(&e.data))
-}
-
-/// Other texts from the air need the same care as names.
-fn printable(bytes: &[u8]) -> String {
-    Ssid::Name(bytes.to_vec()).to_string()
 }
 
 fn names(suites: impl Iterator<Item = (Option<&'static str>, [u8; 3], u8)>) -> Option<String> {
@@ -401,9 +403,14 @@ pub(crate) mod tests {
         ] {
             assert!(row.matches(&normalize(query)), "{query}");
         }
-        for query in ["south", "0200ff", "005"] {
+        for query in ["south", "0200ff", "005", "hall"] {
             assert!(!row.matches(&normalize(query)), "{query}");
         }
+        let named = Row {
+            ap_name: Some("Hall 2".into()),
+            ..row
+        };
+        assert!(named.matches("hall"));
     }
 
     #[test]
@@ -430,11 +437,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn ap_names_are_not_wps_device_names() {
+        let row = from_elements(1, -50, b"\x00\x01x\xdd\x0a\x5c\x5b\x35\x01Hall 2");
+        assert_eq!(row.ap_name.as_deref(), Some("Hall 2"));
+        assert_eq!(row.device_name, None);
+        // The first one is empty.
+        let row = from_elements(
+            1,
+            -50,
+            b"\xdd\x04\x5c\x5b\x35\x01\xdd\x0a\x00\x13\x92\x03Hall 3",
+        );
+        assert_eq!(row.ap_name.as_deref(), Some("Hall 3"));
+    }
+
+    #[test]
     fn nothing_received_means_nothing_known() {
         let row = from_elements(1, -50, b"");
         assert_eq!((row.utilization, row.stations), (None, None));
         assert_eq!((row.wps, row.roaming_v, row.pmf), (None, None, None));
         assert_eq!((row.ciphers, row.rates, row.country), (None, None, None));
+        assert_eq!((row.ap_name, row.device_name), (None, None));
     }
 
     #[test]

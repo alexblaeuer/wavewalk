@@ -824,9 +824,11 @@ fn cell_widget(field: Field) -> gtk::Widget {
             // Texts of any length, some of them from strangers.
             let chars = match field {
                 Field::Vendor => Some((10, 12)),
-                Field::KeyManagement | Field::Ciphers | Field::DeviceName | Field::Rates => {
-                    Some((8, 20))
-                }
+                Field::ApName
+                | Field::KeyManagement
+                | Field::Ciphers
+                | Field::DeviceName
+                | Field::Rates => Some((8, 20)),
                 // Groups list several.
                 Field::Channel => Some((3, 12)),
                 _ => None,

@@ -227,6 +227,15 @@ mod tests {
     }
 
     #[test]
+    fn ap_names_are_exported() {
+        let mut named = row(1, "x", -50);
+        named.ap_name = Some("=Hall".into());
+        let rows = [named, row(2, "x", -50)];
+        let lines = read(&text(table_csv(&rows, &[Field::ApName], 0.0)));
+        assert_eq!(lines, [["AP Name"], ["'=Hall"], [""]]);
+    }
+
+    #[test]
     fn numbers_are_raw_and_missing_values_empty() {
         let mut silent = row(1, "x", -50);
         silent.signal = None;

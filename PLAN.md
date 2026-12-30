@@ -102,7 +102,7 @@ Goal: find out whether live scanning works as designed before anything is built 
 ## Milestone 6: Analysis
 
 - [ ] Details panel: element tree with decoded fields and raw hex (R8)
-- [ ] AP name from vendor elements: decoder with tests for valid, truncated and malformed input, column "AP Name", search, filters, CSV export (R8)
+- [x] AP name from vendor elements: decoder with tests for valid, truncated and malformed input, column "AP Name", search, filters, CSV export (R8)
 - [ ] Utilization: reported, measured and beacon overhead, each with its source (R9)
 - [ ] Insight rules with severity, evidence and recommendation (R7)
 - [ ] Channel table and quietest-channel suggestion, with reasons (R13)

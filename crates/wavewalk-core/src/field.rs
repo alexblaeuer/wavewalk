@@ -26,6 +26,7 @@ pub enum Field {
     MaxRate,
     LastSeen,
 
+    ApName,
     ChannelUse,
     Stations,
     Noise,
@@ -80,7 +81,7 @@ pub enum Value {
 
 impl Field {
     /// The first [`Self::DEFAULT_COLUMNS`] are shown unless chosen otherwise.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 40] = [
         Self::Name,
         Self::Bssid,
         Self::Vendor,
@@ -92,6 +93,7 @@ impl Field {
         Self::Generation,
         Self::MaxRate,
         Self::LastSeen,
+        Self::ApName,
         Self::ChannelUse,
         Self::Stations,
         Self::Noise,
@@ -137,6 +139,7 @@ impl Field {
             Self::Generation => "Wi-Fi",
             Self::MaxRate => "Theoretical Rate",
             Self::LastSeen => "Last Seen",
+            Self::ApName => "AP Name",
             // Two more values of this kind will come from other sources.
             Self::ChannelUse => "Channel Use Reported by AP",
             Self::Stations => "Stations",
@@ -150,7 +153,7 @@ impl Field {
             Self::Ciphers => "Ciphers",
             Self::ProtectedFrames => "Protected Management Frames",
             Self::Wps => "WPS",
-            Self::DeviceName => "Device Name",
+            Self::DeviceName => "WPS Device Name",
             Self::Country => "Country",
             Self::Rates => "Basic (*) and Supported Rates",
             Self::LegacyRates => "802.11b Rates",
@@ -217,6 +220,7 @@ impl Field {
             | Self::Security
             | Self::KeyManagement
             | Self::Ciphers
+            | Self::ApName
             | Self::DeviceName
             | Self::Country
             | Self::Rates
@@ -290,6 +294,7 @@ impl Field {
             Self::Ciphers => text(row.ciphers.clone()),
             Self::ProtectedFrames => text(row.pmf.map(|p| pmf(p).to_owned())),
             Self::Wps => flag(row.wps),
+            Self::ApName => text(row.ap_name.clone()),
             Self::DeviceName => text(row.device_name.clone()),
             Self::Country => text(row.country.clone()),
             Self::Rates => text(row.rates.clone()),
@@ -385,6 +390,7 @@ mod tests {
         full.utilization = Some(255);
         full.stations = Some(1);
         full.country = Some("CH".into());
+        full.ap_name = Some("Hall 2".into());
         full.wps = Some(true);
         full.pmf = Some(Pmf::Capable);
         full.mobility_domain = Some(0xab);
@@ -421,6 +427,7 @@ mod tests {
             Field::Signal,
             Field::Channel,
             Field::Band,
+            Field::ApName,
             Field::ChannelUse,
             Field::Noise,
             Field::Snr,

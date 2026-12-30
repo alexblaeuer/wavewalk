@@ -3,6 +3,7 @@
 //! Splits raw bytes into elements and decodes each one.
 
 use crate::{
+    ap_name::ApName,
     management::{
         ExtendedCapabilities, MobilityDomain, MultiLink, MultipleBssid, ReducedNeighborReport,
         RmCapabilities,
@@ -70,6 +71,7 @@ pub enum Data {
     ExtendedCapabilities(ExtendedCapabilities),
     ReducedNeighborReport(ReducedNeighborReport),
     MultipleBssid(MultipleBssid),
+    ApName(ApName),
     /// From a vendor, and not decoded further.
     Vendor {
         oui: [u8; 3],
@@ -153,6 +155,7 @@ fn decode_body(id: u8, body: &[u8]) -> Option<Data> {
         70 => Data::RmCapabilities(RmCapabilities(r.array()?)),
         71 => Data::MultipleBssid(MultipleBssid::parse(r)?),
         127 => Data::ExtendedCapabilities(ExtendedCapabilities(body.to_vec())),
+        133 => Data::ApName(ApName::parse_cisco(r)?),
         191 => Data::VhtCapabilities(VhtCapabilities::parse(r)?),
         192 => Data::VhtOperation(VhtOperation::parse(r)?),
         201 => Data::ReducedNeighborReport(ReducedNeighborReport::parse(r)?),
@@ -177,6 +180,9 @@ fn decode_extension(id: u8, body: &[u8]) -> Option<Data> {
 
 fn decode_vendor(r: &mut Reader<'_>) -> Option<Data> {
     let oui = r.array()?;
+    if let Some(name) = ApName::parse_vendor(oui, &mut r.clone())? {
+        return Some(Data::ApName(name));
+    }
     let kind = r.u8();
     Some(match (oui, kind) {
         (OUI_MICROSOFT, Some(1)) => Data::Wpa(Rsn::parse(r)?),
@@ -197,6 +203,7 @@ impl Element {
             Data::Wpa(_) => Some("WPA"),
             Data::Wps(_) => Some("Wi-Fi Protected Setup"),
             Data::OweTransition(_) => Some("OWE transition mode"),
+            Data::ApName(name) => Some(name.vendor.element()),
             Data::Vendor {
                 oui: OUI_MICROSOFT,
                 kind: Some(2),

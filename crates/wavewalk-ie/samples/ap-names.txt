@@ -1,0 +1,56 @@
+# Invented networks of business access points that tell their own name.
+# Same format as beacons.txt. No real access point was recorded.
+
+= Aruba
+frequency 2412
+capability 0401
+000161  # SSID
+dd0c000b8601030048616c6c2032  # AP name
+
+= Extreme
+frequency 2412
+capability 0401
+000162  # SSID
+dd1200a0f801000000000000000648616c6c2032  # AP name
+
+= Aerohive
+frequency 2412
+capability 0401
+000163  # SSID
+dd0d0019772100000648616c6c2032  # AP name
+
+= Mist
+frequency 2412
+capability 0401
+000164  # SSID
+dd0a5c5b350148616c6c2032  # AP name
+
+= Ruckus
+frequency 2412
+capability 0401
+000165  # SSID
+dd0a0013920348616c6c2032  # AP name
+
+= Alcatel-Lucent
+frequency 2412
+capability 0401
+000166  # SSID
+dd0adc08560148616c6c2032  # AP name
+
+= Fortinet, with model
+frequency 2412
+capability 0401
+000167  # SSID
+dd1200090f0a00010648616c6c2032020358595a  # AP name
+
+= Arista
+frequency 2412
+capability 0401
+000168  # SSID
+dd0c00117400060048616c6c2032  # AP name
+
+= Cisco
+frequency 2412
+capability 0401
+000169  # SSID
+851e0000000000000000000048616c6c20320000000000000000000007000000  # AP name and clients

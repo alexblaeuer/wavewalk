@@ -405,6 +405,16 @@ mod tests {
     }
 
     #[test]
+    fn ap_names() {
+        let mut named = row(1, "x", -50);
+        named.ap_name = Some("Hall 2".into());
+        let is = |row: &Row, operator, operand| check(row, Field::ApName, operator, operand);
+        assert!(is(&named, Operator::StartsWith, text("hall")));
+        assert!(!is(&row(1, "Hall", -50), Operator::Contains, text("hall")));
+        assert!(is(&row(1, "x", -50), Operator::IsNotReported, None));
+    }
+
+    #[test]
     fn numbers_are_compared_as_shown() {
         let mut row = row(1, "x", -50);
         row.utilization = Some(77); // 30.2 %
