@@ -10,7 +10,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 | 2 | Decoder | R8 (decoding) | No | Done, approved 2026-12-30 |
 | 3 | Model and capture files | R10 | No | Done, approved 2026-12-30 |
 | 4 | Main window | R1, R2, R3, R12 | Final test | Done, approved 2026-12-30 |
-| 5 | Organizing | R4, R5, R6, R11 | Final test | In progress |
+| 5 | Organizing | R4, R5, R6, R11 | Final test | Built, waiting for the owner's test |
 | 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Not started |
 | 7 | Packaging | General requirements | Final test | Not started |
 
@@ -87,13 +87,13 @@ Goal: find out whether live scanning works as designed before anything is built 
 
 ## Milestone 5: Organizing
 
-- [ ] Settings file in TOML, with safe handling of damaged or older files
+- [x] Settings file in TOML, with safe handling of damaged or older files
 - [x] Filter engine in `wavewalk-core`: field, operator, value, AND/OR
-- [ ] Filter editor, saved filters and sidebar quick filters (R5)
-- [ ] Ordered coloring rules; color is never the only signal (R5)
-- [ ] Grouping by name, access point and vendor, with summaries (R4)
-- [ ] Column choice, order and width; named layouts; decoded fields as columns (R6)
-- [ ] CSV export of table and signal history (R11)
+- [x] Filter editor, saved filters and sidebar quick filters (R5)
+- [x] Ordered coloring rules; color is never the only signal (R5)
+- [x] Grouping by name, access point and vendor, with summaries (R4)
+- [x] Column choice, order and width; named layouts; decoded fields as columns (R6)
+- [x] CSV export of table and signal history (R11)
 
 **Done when**
 - Filters, rules and layouts survive a restart.
@@ -149,6 +149,16 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | Milestone 5 was tested with invented networks in a virtual display. On the ThinkPad's adapter there was only one short live run with an export (10 networks). Antenna profiles after a restart are covered by automated tests only |
+| 2026-12-30 | Layout choices approved by the owner: filters are one list with "all" or "any" (the file also allows groups of conditions); a coloring rule tints the cells it uses and adds its name beside the network name; column changes are stored in the current layout at once |
+| 2026-12-30 | Settings are in `$XDG_CONFIG_HOME/wavewalk/settings.toml`. Each change reads the file again first, so that two windows do not undo each other. If something cannot be read, or the file is from a newer version, it is copied to `settings-damaged-N.toml`, the rest is used, and a dialog says so |
+| 2026-12-30 | Stored: grouping, layouts, filters, rules, antenna profiles, scan interval. Which filters are switched on is not stored, so that no network is missing without a visible reason after a start |
+| 2026-12-30 | Filters compare numbers as they are shown, including the antenna offset. A missing value fulfills only "is not", "does not contain" and "is not reported". The channel graph ignores filters, because hidden networks still use the channel |
+| 2026-12-30 | Grouping by access point is a guess from Multi-Link data, neighbor reports, OWE pairs and similar addresses. The window says so |
+| 2026-12-30 | CSV export: UTC times, and `'` before names that look like a formula. Three exports were converted with the converter of ONLYOFFICE 10.0.5: names with commas, quotes, emoji and leading `=` stayed intact and no formula was created. They were not opened in its window |
+| 2026-12-30 | With 300 invented networks (release build, virtual display without graphics acceleration): a scan blocks the interface for 20 to 50 ms, at most 90 ms. A search takes about 0.2 to 0.4 s, showing all networks again 0.6 to 0.8 s, and changing the grouping 0.8 to 1 s, because GTK builds about 200 rows anew. Tooltips are made only when needed, since changing them took most of the time |
+| 2026-12-30 | GTK returns the focus to a closed menu after a dialog that was opened from it, and shortcuts then do nothing. The window moves the focus to the table |
+| 2026-12-30 | New dependencies: `csv`, `serde` and `toml`, and `tempfile` for tests, all with a permissive license |
 | 2026-12-30 | One-hour live test on the ThinkPad passed (61 minutes, virtual display, 18 networks at the end): no crash. Memory went from 144 to 149 MB in one step after 16 minutes and then stayed exactly the same. About 1 % of one processor core. The owner had approved milestone 4 before the test ended |
 | 2026-12-30 | Antenna layout approved by the owner: one dialog "Adapter and Antenna" with adapter facts and profiles. Profiles are kept in memory only until the settings file of milestone 5 |
 | 2026-12-30 | Until their milestones, the lower panel has only Signal and Channels, and the sidebar only counts per band. The remaining views, grouping and quick filters are not shown as empty places |
