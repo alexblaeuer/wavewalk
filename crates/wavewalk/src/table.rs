@@ -166,6 +166,10 @@ impl Table {
         &self.scroller
     }
 
+    pub fn grab_focus(&self) -> bool {
+        self.view.grab_focus()
+    }
+
     pub fn selection(&self) -> &gtk::MultiSelection {
         &self.selection
     }

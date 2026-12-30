@@ -209,7 +209,10 @@ impl Window {
             .halign(gtk::Align::Center)
             .css_classes(["pill"])
             .build();
-        let status = adw::StatusPage::builder().child(&show_all).build();
+        let status = adw::StatusPage::builder()
+            .child(&show_all)
+            .css_classes(["compact"])
+            .build();
 
         let group_box = gtk::Box::builder().css_classes(["linked"]).build();
         let mut group_buttons: Vec<gtk::ToggleButton> = Vec::new();
@@ -405,6 +408,21 @@ impl Window {
     }
 
     fn connect(self: &Rc<Self>) {
+        // After a dialog that was opened from a menu, the focus returns to the
+        // closed menu. Keyboard shortcuts would not work there.
+        self.window.connect_visible_dialog_notify({
+            let weak = Rc::downgrade(self);
+            move |window| {
+                let focus = gtk::prelude::GtkWindowExt::focus(window);
+                if window.visible_dialog().is_none()
+                    && focus.is_some_and(|widget| !widget.is_mapped())
+                    && let Some(this) = weak.upgrade()
+                    && !(this.table.widget().is_mapped() && this.table.grab_focus())
+                {
+                    gtk::prelude::GtkWindowExt::set_focus(window, None::<&gtk::Widget>);
+                }
+            }
+        });
         let entry = |name: &str, then: Box<dyn Fn()>| {
             let action = gio::SimpleAction::new(name, None);
             action.connect_activate(move |_, _| then());
