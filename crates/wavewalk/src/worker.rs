@@ -4,7 +4,7 @@
 //! interface thread over channels.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt, io,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use wavewalk_core::{Bssid, Changes, Limits, NetworkList, Snapshot};
+use wavewalk_core::{Bssid, Changes, Limits, Measured, NetworkList, Snapshot};
 use wavewalk_source::{
     Adapter, CaptureSource, Refresh, ScanSource, SourceError, list_adapters, list_interfaces,
 };
@@ -24,6 +24,8 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
 /// How often a file that is being read reports progress.
 const FILE_STEP: Duration = Duration::from_millis(200);
 const ADAPTER_CHECK: Duration = Duration::from_secs(2);
+/// Local rules can change when the adapter learns in which country it is.
+const DETAILS_CHECK: Duration = Duration::from_secs(10);
 /// Reports that wait before a worker pauses.
 const WAITING_EVENTS: usize = 16;
 
@@ -69,6 +71,10 @@ pub struct Update {
     /// The adapter has told noise at least once.
     pub reports_noise: bool,
     pub reports_survey: bool,
+    /// How busy the channels are, by frequency.
+    pub measured: BTreeMap<u32, Measured>,
+    /// The data comes from a scan that ended well, or from a file.
+    pub was_scanned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +205,7 @@ impl Reporter {
             .filter_map(|bssid| list.get(*bssid).map(Row::from))
             .collect();
         let skipped = list.skipped();
+        let measured = list.measured().clone();
         drop(list);
 
         let strength = |row: &Row| row.dbm().unwrap_or(f64::NEG_INFINITY);
@@ -210,6 +217,8 @@ impl Reporter {
             skipped,
             reports_noise: self.reports_noise,
             reports_survey: self.reports_survey,
+            measured,
+            was_scanned,
         }))
     }
 }
@@ -331,12 +340,21 @@ pub fn watch_adapters() -> io::Result<async_channel::Receiver<Adapters>> {
         .name("adapters".into())
         .spawn(move || {
             let mut known = None;
+            let mut sent = None;
+            let mut read_at = Instant::now();
             while !sender.is_closed() {
-                // The short list is cheap. Read the details only on a change.
+                // The short list is cheap. Read the details less often.
                 let found = list_interfaces();
-                if known.as_ref() != Some(&found) {
-                    if sender.send_blocking(list_adapters()).is_err() {
-                        return;
+                let is_changed = known.as_ref() != Some(&found);
+                if is_changed || read_at.elapsed() >= DETAILS_CHECK {
+                    read_at = Instant::now();
+                    let adapters = list_adapters();
+                    // Between two changes, a failure says nothing new.
+                    if is_changed || adapters.is_ok() && sent.as_ref() != Some(&adapters) {
+                        if sender.send_blocking(adapters.clone()).is_err() {
+                            return;
+                        }
+                        sent = Some(adapters);
                     }
                     known = Some(found);
                 }

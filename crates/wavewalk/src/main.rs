@@ -2,12 +2,17 @@
 
 //! Wavewalk, a Wi-Fi scanner for GNOME.
 
+mod analysis_settings;
 mod antenna;
+mod cards;
 mod channel_graph;
+mod channel_table;
 mod columns;
 mod details;
 mod draw;
 mod filter_editor;
+mod insights;
+mod my_network;
 mod palette;
 mod plot;
 mod row;

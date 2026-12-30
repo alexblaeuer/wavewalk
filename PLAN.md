@@ -2,7 +2,7 @@
 
 Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
 
-**Current milestone: 6** (do not start before the owner says so)
+**Current milestone: 6** (waiting for the owner's test and approval)
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
@@ -11,7 +11,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 | 3 | Model and capture files | R10 | No | Done, approved 2026-12-30 |
 | 4 | Main window | R1, R2, R3, R12 | Final test | Done, approved 2026-12-30 |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Done, approved 2026-12-30 |
-| 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Not started |
+| 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Done, waiting for approval |
 | 7 | Packaging | General requirements | Final test | Not started |
 
 Each milestone ends with a stop for the owner's test and approval.
@@ -103,12 +103,12 @@ Goal: find out whether live scanning works as designed before anything is built 
 
 - [x] Details panel: element tree with decoded fields and raw hex (R8)
 - [x] AP name from vendor elements: decoder with tests for valid, truncated and malformed input, column "AP Name", search, filters, CSV export (R8)
-- [ ] Utilization: reported, measured and beacon overhead, each with its source (R9)
-- [ ] Insight rules with severity, evidence and recommendation (R7)
-- [ ] Channel table and quietest-channel suggestion, with reasons (R13)
-- [ ] Mark own networks, offering the connected one first (R14)
-- [ ] "My network" check with its three groups and "could not check" (R14)
-- [ ] Settings for thresholds
+- [x] Utilization: reported, measured and beacon overhead, each with its source (R9)
+- [x] Insight rules with severity, evidence and recommendation (R7)
+- [x] Channel table and quietest-channel suggestion, with reasons (R13)
+- [x] Mark own networks, offering the connected one first (R14)
+- [x] "My network" check with its three groups and "could not check" (R14)
+- [x] Settings for thresholds
 
 **Done when**
 - Every insight rule and every "My network" check has a test that triggers it, one that does not, and one with missing data.
@@ -160,6 +160,16 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | Milestone 6 was tested with invented networks in a virtual display, and with automated tests. On the ThinkPad only the channel rules were read: 109 of 110 channels match `iw phy`. The other one (5720 MHz) is disabled in both, and `iw` shows no further flags for it. The new views have not been used with a live scan yet |
+| 2026-12-30 | Layout choices approved by the owner: one dialog "Analysis Settings" for limits, channels in 2.4 GHz and own networks; narrow means below 80 MHz (can be changed); no quietest channel for capture files, because a file does not tell which channels are allowed |
+| 2026-12-30 | The ThinkPad's adapter reports neither noise nor survey data. Live, "SNR" and "Measured by Adapter" are therefore "Not reported", and "Signal quality" is under "Could Not Check" |
+| 2026-12-30 | Quietest channel: only channels that the kernel does not mark as disabled. Its flag "no IR" (the adapter may not start sending) is ignored: it is about the adapter, and the ThinkPad's has it on 36 to 48 but not on 149 to 165. The rules are read again every 10 s, because the adapter can learn later in which country it is |
+| 2026-12-30 | Ranking: channels known to be busy come last. If each candidate with networks tells its use, that decides, in steps of 5 %, then number and strength of the other networks. Otherwise only number and strength decide, and the view says so. Ties: the quieter 80 MHz block, then no radar. On channels with own networks the measured value is not used, because it includes the own traffic |
+| 2026-12-30 | Measured use is the change between two readings, at least 10 ms apart in active time. Beacon time assumes the lowest basic rate. Networks that do not tell enough are counted and named in the tooltip |
+| 2026-12-30 | "My Network": security, different security and an overlapping channel need fixing, all else could be faster. WPA3 only in 6 GHz next to WPA2/WPA3 is not a difference, because 6 GHz allows nothing else. Which radios are one access point is the same guess as in the grouping |
+| 2026-12-30 | Insights are sorted by severity, then own networks, then name. Sorted by signal, the cards changed places on each scan |
+| 2026-12-30 | With 300 invented networks (release build, virtual display), the analysis adds up to 50 ms per scan with Insights open, and up to 10 ms with Channel Use or My Network |
+| 2026-12-30 | The mock source now has a home with two access points, measured use, noise in 2.4 GHz and one network in 6 GHz |
 | 2026-12-30 | The owner added AP names to R8 and milestone 6. There is no standard element for them. Wireshark 4.2.2 has AP name fields for Aruba, Extreme, Aerohive, Mist, Ruckus, Alcatel, Fortinet and Arista, and `wlan.cisco.ccx1.name` for Cisco, so all nine can be compared with it. No such access point was seen in range, so expect tests with invented data only |
 | 2026-12-30 | Milestone 5 was tested with invented networks in a virtual display. On the ThinkPad's adapter there was only one short live run with an export (10 networks). Antenna profiles after a restart are covered by automated tests only |
 | 2026-12-30 | Layout choices approved by the owner: filters are one list with "all" or "any" (the file also allows groups of conditions); a coloring rule tints the cells it uses and adds its name beside the network name; column changes are stored in the current layout at once |

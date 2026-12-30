@@ -15,7 +15,7 @@ use wavewalk_core::{AccessPoints, Bssid, Field, Filter, Group, GroupKey, Groupin
 use crate::{
     palette::{self, Palette},
     row::{self, Clock, Context, NOT_REPORTED, Row},
-    settings::{Layout, Rule, RuleColor},
+    settings::{Layout, Rule, RuleColor, own_key},
 };
 
 /// What the item of a network holds.
@@ -72,6 +72,8 @@ pub struct Table {
     grouping: Cell<Grouping>,
     access_points: RefCell<AccessPoints>,
     criteria: RefCell<Criteria>,
+    /// Names from the settings.
+    own_networks: RefCell<HashSet<String>>,
     shown: RefCell<HashSet<Bssid>>,
     selection: gtk::MultiSelection,
     columns: Vec<Column>,
@@ -155,6 +157,7 @@ impl Table {
             grouping: Cell::default(),
             access_points: RefCell::default(),
             criteria: RefCell::default(),
+            own_networks: RefCell::default(),
             shown: RefCell::default(),
             selection,
             columns,
@@ -197,7 +200,8 @@ impl Table {
             for bssid in removed {
                 items.remove(&bssid);
             }
-            for row in rows {
+            for mut row in rows {
+                row.is_own = self.is_own(&row);
                 let new = Entry {
                     color: palette.assign(&row),
                     rule: self.rule_for(&row),
@@ -265,6 +269,23 @@ impl Table {
         if self.grouping.replace(grouping) != grouping {
             self.arrange();
         }
+    }
+
+    /// Marks the networks with these names as the user's own.
+    pub fn set_own_networks(&self, names: &[String]) {
+        self.own_networks.replace(names.iter().cloned().collect());
+        for item in self.items.borrow().values() {
+            let mut entry = item.borrow_mut::<Entry>();
+            entry.row.is_own = self.is_own(&entry.row);
+        }
+        // Filters and rules can ask for it.
+        self.apply_rules();
+        self.arrange();
+        self.render(|_| true, |_| true);
+    }
+
+    fn is_own(&self, row: &Row) -> bool {
+        own_key(row).is_some_and(|name| self.own_networks.borrow().contains(&name))
     }
 
     pub fn set_rules(&self, rules: Vec<Rule>) {
@@ -911,6 +932,11 @@ fn render(
             }
             parts.connected.set_visible(row.associated);
             parts.label.remove_css_class("heading");
+            if row.is_own {
+                parts.label.add_css_class("own-network");
+            } else {
+                parts.label.remove_css_class("own-network");
+            }
             Some(parts.label)
         }
         Field::Signal => {
@@ -951,6 +977,7 @@ fn render_group(
             parts.swatch.set_visible(false);
             parts.tag.set_visible(false);
             parts.connected.set_visible(false);
+            parts.label.remove_css_class("own-network");
             parts.label.add_css_class("heading");
             Some(parts.label)
         }

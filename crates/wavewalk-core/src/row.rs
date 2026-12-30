@@ -9,7 +9,7 @@ use wavewalk_ie::{
     Ssid, channel_number, printable,
 };
 
-use crate::{Bssid, Network, Signal, State};
+use crate::{Bssid, Network, Signal, State, utilization::beacon_airtime};
 
 /// A rough order of security settings, for quick filters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -86,6 +86,8 @@ pub struct Row {
     pub channel: Option<Channel>,
     pub security: String,
     pub security_class: SecurityClass,
+    /// The outdated TKIP cipher is in use.
+    pub has_tkip: bool,
     pub generation: Option<Generation>,
     pub max_rate_mbps: Option<f64>,
     pub first_seen: SystemTime,
@@ -117,8 +119,13 @@ pub struct Row {
     pub bss_color: Option<u8>,
     /// The address of the Wi-Fi 7 device that this radio belongs to.
     pub multi_link_device: Option<Bssid>,
+    /// The estimated share of time for its beacons, from 0 to 1.
+    pub beacon_airtime: Option<f64>,
     /// Networks that this one says are in the same device.
     pub relatives: Vec<Bssid>,
+    /// The user has marked it as their own. Not known here, so whoever shows
+    /// the row sets it.
+    pub is_own: bool,
 }
 
 impl From<&Network> for Row {
@@ -156,6 +163,7 @@ impl From<&Network> for Row {
             channel: summary.channel,
             security: summary.security.to_string(),
             security_class: (&summary.security).into(),
+            has_tkip: summary.security.tkip,
             generation: summary.generation,
             max_rate_mbps: summary.max_rate_mbps,
             first_seen: network.first_seen,
@@ -216,7 +224,17 @@ impl From<&Network> for Row {
                 _ => None,
             })
             .map(Bssid),
+            beacon_airtime: beacon_airtime(
+                network
+                    .beacon_elements
+                    .as_ref()
+                    .map_or_else(|| elements.iter().map(|e| e.raw.len()).sum(), Vec::len),
+                elements,
+                network.frequency_mhz.and_then(Band::from_frequency),
+                network.beacon_interval_tu,
+            ),
             relatives: relatives(elements),
+            is_own: false,
         }
     }
 }

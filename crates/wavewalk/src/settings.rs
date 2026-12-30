@@ -14,7 +14,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use wavewalk_core::{Field, Filter, Grouping};
+use wavewalk_core::{Field, Filter, Grouping, Row, Thresholds};
 
 use crate::antenna::Antennas;
 
@@ -125,6 +125,9 @@ pub struct Settings {
     pub layouts: Vec<Layout>,
     pub filters: Vec<SavedFilter>,
     pub rules: Vec<Rule>,
+    /// Names of the user's own networks, as [`own_key`] writes them.
+    pub own_networks: Vec<String>,
+    pub thresholds: Thresholds,
     /// By name of the interface.
     pub antennas: BTreeMap<String, Antennas>,
 }
@@ -223,15 +226,26 @@ impl Settings {
             layouts,
             filters: reader.list("filters"),
             rules: reader.list("rules"),
+            own_networks: reader.list("own_networks"),
+            thresholds: reader.thresholds(),
             antennas: reader.map("antennas"),
         };
         let problems = &mut reader.problems;
         // Names must be usable to find things again.
         unique(&mut settings.layouts, |l| &l.name, problems);
         unique(&mut settings.filters, |f| &f.name, problems);
+        unique(&mut settings.own_networks, |n| n, problems);
+        settings.thresholds.repair();
         settings.antennas.values_mut().for_each(Antennas::repair);
         (settings, reader.problems)
     }
+}
+
+/// How the name of a network is stored. Bytes that are no text are escaped,
+/// so two names never look the same. `None` if it hides its name.
+pub fn own_key(row: &Row) -> Option<String> {
+    let name = row.ssid.as_ref().filter(|_| row.has_name())?;
+    Some(name.to_string())
 }
 
 #[derive(Deserialize)]
@@ -285,6 +299,31 @@ impl Reader {
             .enumerate()
             .filter_map(|(i, item)| self.read(&format!("{key}, entry {}", i + 1), item))
             .collect()
+    }
+
+    fn thresholds(&mut self) -> Thresholds {
+        let table = self.value("thresholds").unwrap_or_default();
+        let mut inner = Self {
+            table,
+            problems: Vec::new(),
+        };
+        let mut thresholds = Thresholds::default();
+        if let Some(value) = inner.value("low_snr_db") {
+            thresholds.low_snr_db = value;
+        }
+        if let Some(value) = inner.value("high_use_percent") {
+            thresholds.high_use_percent = value;
+        }
+        if let Some(value) = inner.value("narrow_below_mhz") {
+            thresholds.narrow_below_mhz = value;
+        }
+        if let Some(value) = inner.value("channels_2ghz") {
+            thresholds.channels_2ghz = value;
+        }
+        let problems = inner.problems.into_iter();
+        self.problems
+            .extend(problems.map(|p| format!("thresholds, {p}")));
+        thresholds
     }
 
     fn map<T: DeserializeOwned>(&mut self, key: &str) -> BTreeMap<String, T> {
@@ -513,6 +552,13 @@ mod tests {
                 color: RuleColor::Orange,
                 filter: busy(),
             }],
+            own_networks: vec!["Home".into(), "<b>\\xff".into()],
+            thresholds: Thresholds {
+                low_snr_db: 25.0,
+                high_use_percent: 40.0,
+                narrow_below_mhz: 40,
+                channels_2ghz: vec![1, 5, 9, 13],
+            },
             antennas: [(
                 "wlan-test".into(),
                 Antennas::with(Profile {
@@ -564,6 +610,7 @@ mod tests {
             grouping = "vendor"
             layout = "Mine"
             unknown = 7
+            own_networks = ["Home", 3, "Home"]
             [[layouts]]
             name = "Mine"
             columns = ["signal", "smell", "signal"]
@@ -580,6 +627,10 @@ mod tests {
             [[rules]]
             name = "No color"
             filter = { field = "name", operator = "contains", value = "x" }
+            [thresholds]
+            low_snr_db = "loud"
+            high_use_percent = 700.0
+            channels_2ghz = [1, 99]
             [antennas.a]
             active = 7
             profiles = []
@@ -597,7 +648,14 @@ mod tests {
         assert_eq!(settings.rules, []);
         assert_eq!(settings.antennas.len(), 1);
         assert_eq!(settings.antennas["a"].offset_db(), 0.0);
-        assert_eq!(problems.len(), 6, "{problems:?}");
+        assert_eq!(settings.own_networks, ["Home"]);
+        let expected = Thresholds {
+            high_use_percent: 100.0,
+            channels_2ghz: vec![1],
+            ..Thresholds::default()
+        };
+        assert_eq!(settings.thresholds, expected);
+        assert_eq!(problems.len(), 9, "{problems:?}");
     }
 
     #[test]

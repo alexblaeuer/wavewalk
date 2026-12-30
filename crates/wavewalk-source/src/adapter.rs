@@ -5,6 +5,7 @@
 use std::{fs, path::Path, pin::pin};
 
 use futures::StreamExt;
+use wavewalk_core::ChannelRule;
 use wavewalk_ie::{Band, Width};
 use wl_nl80211::{
     Nl80211Handle,
@@ -32,7 +33,10 @@ const BAND_ATTR_VHT_CAPA: u16 = 8;
 const BAND_ATTR_IFTYPE_DATA: u16 = 9;
 const IFTYPE_ATTR_HE_CAP_PHY: u16 = 3;
 const IFTYPE_ATTR_EHT_CAP_PHY: u16 = 9;
+const FREQUENCY_ATTR_FREQ: u16 = 1;
 const FREQUENCY_ATTR_DISABLED: u16 = 2;
+const FREQUENCY_ATTR_RADAR: u16 = 5;
+const FREQUENCY_ATTR_INDOOR_ONLY: u16 = 14;
 const IFTYPE_MONITOR: u16 = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +46,9 @@ pub struct Adapter {
     pub bus: Option<Bus>,
     /// Empty if the driver does not tell.
     pub bands: Vec<AdapterBand>,
+    /// What local rules say about each channel, as the kernel knows them now.
+    /// Empty if the driver does not tell.
+    pub channels: Vec<ChannelRule>,
     pub can_monitor: Option<bool>,
 }
 
@@ -195,6 +202,7 @@ fn adapter(interface: Interface, parts: &[Wiphy], net: &Path) -> Adapter {
         driver: link("driver"),
         bus,
         bands: bands(find(ATTR_WIPHY_BANDS).flat_map(attributes)),
+        channels: channel_rules(find(ATTR_WIPHY_BANDS).flat_map(attributes)),
         can_monitor: find(ATTR_SUPPORTED_IFTYPES)
             .next()
             .map(|modes| attributes(modes).any(|(mode, _)| mode == IFTYPE_MONITOR)),
@@ -238,6 +246,27 @@ fn bands<'a>(parts: impl Iterator<Item = (u16, &'a [u8])>) -> Vec<AdapterBand> {
     }
     found.sort_by_key(|b| b.band);
     found
+}
+
+/// From low to high frequencies.
+fn channel_rules<'a>(parts: impl Iterator<Item = (u16, &'a [u8])>) -> Vec<ChannelRule> {
+    let mut rules: Vec<_> = parts
+        .flat_map(|(_, part)| attributes(part))
+        .filter(|(kind, _)| *kind == BAND_ATTR_FREQS)
+        .flat_map(|(_, list)| attributes(list))
+        .filter_map(|(_, channel)| {
+            let has = |wanted| attributes(channel).any(|(kind, _)| kind == wanted);
+            let (_, mhz) = attributes(channel).find(|(kind, _)| *kind == FREQUENCY_ATTR_FREQ)?;
+            Some(ChannelRule {
+                frequency_mhz: mhz.first_chunk().map(|b| u32::from_ne_bytes(*b))?,
+                is_allowed: !has(FREQUENCY_ATTR_DISABLED),
+                has_radar: has(FREQUENCY_ATTR_RADAR),
+                is_indoor_only: has(FREQUENCY_ATTR_INDOOR_ONLY),
+            })
+        })
+        .collect();
+    rules.sort_by_key(|r| r.frequency_mhz);
+    rules
 }
 
 /// The width that one ability stands for, 20 MHz if it is about something
@@ -347,6 +376,42 @@ mod tests {
             ]
         );
         assert_eq!(adapter.widest(), Some(Width::Mhz40), "only allowed bands");
+    }
+
+    #[test]
+    fn rules_of_each_channel() {
+        let channel = |mhz: u32, flags: &[u16]| {
+            let mut parts = vec![(FREQUENCY_ATTR_FREQ, mhz.to_ne_bytes().to_vec())];
+            parts.extend(flags.iter().map(|flag| (*flag, vec![])));
+            nested(&parts)
+        };
+        let list = |channels: &[Vec<u8>]| {
+            let numbered: Vec<_> = (0..).zip(channels.iter().cloned()).collect();
+            [(BAND_ATTR_FREQS, nested(&numbered))]
+        };
+        let parts = [
+            wiphy_band(1, &list(&[channel(5180, &[]), channel(5260, &[3, 5, 14])])),
+            // Damaged: no frequency, and one that is too short.
+            wiphy_band(1, &list(&[nested(&[(5, vec![])]), nested(&[(1, vec![1])])])),
+            wiphy_band(0, &list(&[channel(2484, &[2])])),
+        ];
+        let found: Vec<_> = read(&parts)
+            .channels
+            .iter()
+            .map(|c| {
+                let flags = [c.is_allowed, c.has_radar, c.is_indoor_only];
+                (c.frequency_mhz, flags)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (2484, [false, false, false]),
+                (5180, [true, false, false]),
+                (5260, [true, true, true]),
+            ]
+        );
+        assert_eq!(read(&[]).channels, []);
     }
 
     #[test]

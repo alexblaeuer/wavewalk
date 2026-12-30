@@ -9,7 +9,10 @@ use std::{
 
 use wavewalk_ie::{Element, Ssid, Summary, decode};
 
-use crate::{Bssid, ChannelSurvey, ElementsFrom, Observation, Signal, Snapshot, vendor::vendor};
+use crate::{
+    Bssid, ChannelSurvey, ElementsFrom, Measured, Observation, Signal, Snapshot,
+    utilization::Meter, vendor::vendor,
+};
 
 /// The kernel tells how long ago a network was heard, so the same sighting
 /// gets a slightly different time with each reading. Beacons are usually
@@ -208,6 +211,7 @@ pub struct NetworkList {
     limits: Limits,
     /// The latest channel statistics.
     surveys: Vec<ChannelSurvey>,
+    meter: Meter,
     skipped: usize,
     updated_at: Option<SystemTime>,
 }
@@ -218,6 +222,7 @@ impl NetworkList {
             networks: BTreeMap::new(),
             limits,
             surveys: Vec::new(),
+            meter: Meter::default(),
             skipped: 0,
             updated_at: None,
         }
@@ -241,6 +246,12 @@ impl NetworkList {
 
     pub fn surveys(&self) -> &[ChannelSurvey] {
         &self.surveys
+    }
+
+    /// How busy the channels are, by frequency. Worked out from the change
+    /// between two readings of the adapter.
+    pub fn measured(&self) -> &BTreeMap<u32, Measured> {
+        self.meter.measured()
     }
 
     /// Damaged entries in all updates so far.
@@ -270,6 +281,8 @@ impl NetworkList {
         }
         self.updated_at = Some(now);
         self.skipped += snapshot.skipped;
+        self.meter
+            .update(&snapshot.surveys, now, self.limits.remove_after);
         self.surveys = snapshot.surveys;
 
         for new in snapshot.observations {
@@ -404,6 +417,27 @@ mod tests {
             list.update(snapshot(5000 + offset, vec![seen(offset, -50, b"")]));
         }
         assert_eq!(list.get(A).unwrap().history.len(), 1);
+    }
+
+    #[test]
+    fn channel_use_is_measured_between_two_scans() {
+        let mut list = list();
+        let survey = |active, busy| ChannelSurvey {
+            frequency_mhz: 2412,
+            noise_dbm: None,
+            active_ms: Some(active),
+            busy_ms: Some(busy),
+        };
+        for (ms, survey) in [(0, survey(500, 400)), (5000, survey(600, 430))] {
+            assert!(list.measured().is_empty());
+            let mut snapshot = snapshot(ms, Vec::new());
+            snapshot.surveys = vec![survey];
+            list.update(snapshot);
+        }
+        assert_eq!(list.measured()[&2412].share, 0.3);
+        // Drivers without statistics, for as long as networks are kept.
+        list.update(snapshot(30_000, Vec::new()));
+        assert!(list.measured().is_empty());
     }
 
     #[test]

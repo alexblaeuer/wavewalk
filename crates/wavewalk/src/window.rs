@@ -4,7 +4,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, SystemTime},
@@ -12,20 +12,24 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use wavewalk_core::{Bssid, Field, Filter, Grouping};
+use wavewalk_core::{Bssid, ChannelRule, Field, Filter, Grouping, Measured, Row, Situation};
 use wavewalk_ie::Band;
 use wavewalk_source::{Adapter, MockSource, Nl80211Source, SourceError};
 
 use crate::{
+    analysis_settings::{self, Heard},
     antenna::{self, Reports, adapter_label},
     channel_graph::{self, ChannelGraph, Shape},
+    channel_table::{self, ChannelTable},
     columns,
     details::{self, Details},
     filter_editor::{self, Form},
+    insights::Insights,
+    my_network::{Empty, MyNetwork},
     palette, row,
     row::{Clock, Context},
     rules,
-    settings::{SavedFilter, Store},
+    settings::{SavedFilter, Store, own_key},
     sidebar::Sidebar,
     signal_graph::{self, Line, SignalGraph},
     table::Table,
@@ -100,7 +104,13 @@ pub struct Window {
     span: gtk::DropDown,
     channel_note: gtk::Label,
     channel_graph: ChannelGraph,
-    band_buttons: Vec<gtk::ToggleButton>,
+    /// The same choice in the two views about channels.
+    band_buttons: [Vec<gtk::ToggleButton>; 2],
+    quietest: gtk::Label,
+    channel_table: ChannelTable,
+    insights: Insights,
+    insights_page: adw::ViewStackPage,
+    my_network: MyNetwork,
     views: adw::ViewStack,
     details: Rc<Details>,
 
@@ -117,6 +127,9 @@ pub struct Window {
     updated_at: Cell<Option<SystemTime>>,
     reports: Cell<Option<Reports>>,
     skipped: Cell<usize>,
+    measured: RefCell<BTreeMap<u32, Measured>>,
+    /// At least one scan ended well.
+    is_scanned: Cell<bool>,
     is_loading: Cell<bool>,
     /// The program changes the picker, not the user.
     is_filling_picker: Cell<bool>,
@@ -263,19 +276,15 @@ impl Window {
 
         let channel_graph = ChannelGraph::new();
         let channel_note = note();
-        let buttons = gtk::Box::builder().css_classes(["linked"]).build();
-        let mut band_buttons: Vec<gtk::ToggleButton> = Vec::new();
-        for band in BANDS {
-            let button = gtk::ToggleButton::with_label(&band.to_string());
-            button.set_group(band_buttons.first());
-            buttons.append(&button);
-            band_buttons.push(button);
-        }
+        let (buttons, graph_buttons) = band_picker();
+        let (table_bands, table_buttons) = band_picker();
+        let channel_table = ChannelTable::new(&table_bands);
+        let quietest = gtk::Label::builder().css_classes(["heading"]).build();
         let channel_page = view_page(
             "Channels",
             &[buttons.upcast_ref()],
             &channel_note,
-            None,
+            Some(quietest.upcast_ref()),
             channel_graph.widget(),
         );
 
@@ -291,6 +300,26 @@ impl Window {
             Some("channels"),
             "Channels",
             "network-wireless-symbolic",
+        );
+        views.add_titled_with_icon(
+            channel_table.widget(),
+            Some("channel-use"),
+            "Channel Use",
+            "view-list-bullet-symbolic",
+        );
+        let insights = Insights::new();
+        let insights_page = views.add_titled_with_icon(
+            insights.widget(),
+            Some("insights"),
+            "Insights",
+            "dialog-information-symbolic",
+        );
+        let my_network = MyNetwork::new();
+        views.add_titled_with_icon(
+            my_network.widget(),
+            Some("my-network"),
+            "My Network",
+            "user-home-symbolic",
         );
         let details = Details::new();
         views.add_titled_with_icon(
@@ -391,7 +420,12 @@ impl Window {
             span,
             channel_note,
             channel_graph,
-            band_buttons,
+            band_buttons: [graph_buttons, table_buttons],
+            quietest,
+            channel_table,
+            insights,
+            insights_page,
+            my_network,
             views,
             details,
             active: RefCell::default(),
@@ -404,6 +438,8 @@ impl Window {
             updated_at: Cell::new(None),
             reports: Cell::new(None),
             skipped: Cell::new(0),
+            measured: RefCell::default(),
+            is_scanned: Cell::new(false),
             is_loading: Cell::new(true),
             is_filling_picker: Cell::new(false),
             band: Cell::new(Band::Ghz2),
@@ -499,10 +535,17 @@ impl Window {
             .connect_selection_changed(move |_, _, _| selected());
         let span = self.weakly(|w| w.draw_signal());
         self.span.connect_selected_notify(move |_| span());
-        for (button, band) in self.band_buttons.iter().zip(BANDS) {
+        for (button, band) in self
+            .band_buttons
+            .iter()
+            .flat_map(|buttons| buttons.iter().zip(BANDS))
+        {
             let choose = self.weakly(move |w| {
-                w.band.set(band);
-                w.draw_channels();
+                if w.band.replace(band) != band {
+                    w.show_band();
+                    w.draw_channels();
+                    w.draw_analysis();
+                }
             });
             button.connect_toggled(move |button| {
                 if button.is_active() {
@@ -550,6 +593,9 @@ impl Window {
         };
         simple("new-filter", |w| w.edit_filter(None));
         simple("rules", |w| w.show_rules());
+        simple("analysis", |w| w.show_analysis_settings(false));
+        simple("own-networks", |w| w.show_analysis_settings(true));
+        simple("mark-connected", |w| w.mark_connected());
         simple("columns", |w| w.show_columns());
         simple("export-history", |w| w.export_history());
 
@@ -602,6 +648,7 @@ impl Window {
         });
 
         self.table.set_rules(self.store.get().rules.clone());
+        self.table.set_own_networks(&self.store.get().own_networks);
         let weak = Rc::downgrade(self);
         self.store.listen(move |problem| {
             if let Some(this) = weak.upgrade() {
@@ -671,12 +718,21 @@ impl Window {
         let position = |name: &String| adapters.iter().position(|a| a.interface.name == *name);
         let is_there = current.as_ref().and_then(position);
         let labels: Vec<_> = adapters.iter().map(adapter_label).collect();
+        let rules = |adapters: &[Adapter]| {
+            let used = is_there.and_then(|i| adapters.get(i));
+            used.map(|a| a.channels.clone())
+        };
+        let has_new_rules = rules(&self.adapters.borrow()) != rules(&adapters);
         let is_live = !matches!(self.origin(), Some(Origin::File(_)));
         self.fill_picker(&labels, is_there.filter(|_| is_live));
         self.adapters.replace(adapters);
 
         if !is_live {
             return;
+        }
+        if has_new_rules {
+            self.draw_channels();
+            self.draw_analysis();
         }
         let has_session = self.active.borrow().is_some();
         match (current, is_there, error) {
@@ -771,6 +827,8 @@ impl Window {
         self.updated_at.set(None);
         self.reports.set(None);
         self.skipped.set(0);
+        self.measured.take();
+        self.is_scanned.set(false);
         self.main_selection.set(None);
         self.is_loading.set(true);
         self.is_running.set(true);
@@ -844,6 +902,7 @@ impl Window {
             session,
             receiver,
         }));
+        self.show_band();
         self.apply_antenna();
         self.table.set_clock(self.clock());
         self.show_state();
@@ -921,6 +980,10 @@ impl Window {
             noise: update.reports_noise,
             survey: update.reports_survey,
         }));
+        self.measured.replace(update.measured);
+        if update.was_scanned {
+            self.is_scanned.set(true);
+        }
         self.table.update(update.rows, update.removed);
         if is_first || self.main_selection.get().is_none() {
             self.table.select_first();
@@ -1393,7 +1456,7 @@ impl Window {
         if self.main_selection.replace(main) != main
             && let Some(band) = first.and_then(|e| e.row.band())
             && let Some(position) = BANDS.iter().position(|b| *b == band)
-            && let Some(button) = self.band_buttons.get(position)
+            && let Some(button) = self.band_buttons.iter().find_map(|b| b.get(position))
         {
             // Draws the channels if this is another band.
             button.set_active(true);
@@ -1523,6 +1586,10 @@ impl Window {
         }
         self.channel_note
             .set_text(&format!("{note}{}", self.offset_note()));
+        let rows: Vec<Row> = entries.iter().map(|e| e.row.clone()).collect();
+        let quietest = self.analyze(&rows, |situation| situation.quietest(band));
+        self.quietest
+            .set_text(&channel_table::summary(band, &quietest));
         self.channel_graph.set(channel_graph::Data {
             band,
             shapes,
@@ -1530,11 +1597,136 @@ impl Window {
         });
     }
 
-    /// The other views. Only the one that is visible takes any time.
+    /// The other views. Only the one that is visible takes much time.
     fn draw_analysis(&self) {
-        if self.views.visible_child_name().as_deref() == Some("details") {
-            self.draw_details();
+        let rows: Vec<Row> = self.table.entries().into_iter().map(|e| e.row).collect();
+        let insights = self.analyze(&rows, |s| s.insights());
+        let title = match insights.len() {
+            0 => "Insights".to_owned(),
+            n => format!("Insights ({n})"),
+        };
+        if self.insights_page.title().is_none_or(|t| t != title) {
+            self.insights_page.set_title(Some(&title));
         }
+        match self.views.visible_child_name().as_deref() {
+            Some("channel-use") => {
+                let band = self.band.get();
+                self.analyze(&rows, |situation| {
+                    let table = situation.channel_table(band);
+                    let quietest = situation.quietest(band);
+                    self.channel_table
+                        .show(band, &table, &quietest, situation.offset_db);
+                });
+            }
+            Some("insights") => {
+                let is_filtered = self.table.shown() < rows.len();
+                self.insights.show(insights, rows.len(), is_filtered);
+            }
+            Some("my-network") => self.draw_my_network(&rows),
+            Some("details") => self.draw_details(),
+            _ => {}
+        }
+    }
+
+    fn draw_my_network(&self, rows: &[Row]) {
+        let names = self.store.get().own_networks.clone();
+        let here: Vec<_> = names
+            .iter()
+            .filter(|name| rows.iter().any(|r| own_key(r).as_ref() == Some(name)))
+            .cloned()
+            .collect();
+        if names.is_empty() {
+            let connected = connected_name(rows);
+            self.my_network.show_empty(&Empty::NotMarked { connected });
+        } else if here.is_empty() {
+            self.my_network.show_empty(&Empty::NotFound);
+        } else {
+            let report = self.analyze(rows, |s| s.check_own());
+            self.my_network.show(&here, &report);
+        }
+    }
+
+    /// Runs a part of the analysis on what is known now.
+    fn analyze<T>(&self, rows: &[Row], run: impl FnOnce(&Situation) -> T) -> T {
+        let rules = self.channel_rules();
+        // Copied, because `run` may draw, and nothing must stay borrowed then.
+        let thresholds = self.store.get().thresholds.clone();
+        let measured = self.measured.borrow().clone();
+        run(&Situation {
+            rows,
+            measured: &measured,
+            rules: rules.as_deref(),
+            is_scanned: self.is_scanned.get(),
+            thresholds: &thresholds,
+            offset_db: self.offset_db(),
+        })
+    }
+
+    /// `None` if they are not known: a file does not tell where it is from.
+    fn channel_rules(&self) -> Option<Vec<ChannelRule>> {
+        match self.origin()? {
+            Origin::Adapter(name) => {
+                let adapters = self.adapters.borrow();
+                let adapter = adapters.iter().find(|a| a.interface.name == name)?;
+                Some(adapter.channels.clone()).filter(|rules| !rules.is_empty())
+            }
+            Origin::Mock(_) => Some(MockSource::channel_rules()),
+            Origin::File(_) => None,
+        }
+    }
+
+    /// Both views about channels show the same band.
+    fn show_band(&self) {
+        let position = BANDS.iter().position(|b| *b == self.band.get());
+        for buttons in &self.band_buttons {
+            if let Some(button) = position.and_then(|p| buttons.get(p)) {
+                button.set_active(true);
+            }
+        }
+    }
+
+    // Own networks and limits
+
+    fn show_analysis_settings(self: &Rc<Self>, start_with_networks: bool) {
+        let mut rows: Vec<Row> = self.table.entries().into_iter().map(|e| e.row).collect();
+        rows.sort_by(|a, b| Field::Signal.compare(b, a));
+        let connected = connected_name(&rows);
+        let mut heard: Vec<Heard> = Vec::new();
+        for name in rows.iter().filter_map(own_key) {
+            if heard.iter().all(|h| h.name != name) {
+                let is_connected = connected.as_ref() == Some(&name);
+                heard.push(Heard { name, is_connected });
+            }
+        }
+        let changed = self.weakly(|w| w.analysis_changed());
+        analysis_settings::show_dialog(
+            &self.window,
+            &self.store,
+            heard,
+            start_with_networks,
+            changed,
+        );
+    }
+
+    fn mark_connected(&self) {
+        let rows: Vec<Row> = self.table.entries().into_iter().map(|e| e.row).collect();
+        let Some(name) = connected_name(&rows) else {
+            return;
+        };
+        self.store.change(|s| {
+            if !s.own_networks.contains(&name) {
+                s.own_networks.push(name.clone());
+            }
+        });
+        self.analysis_changed();
+    }
+
+    /// Other limits, or other own networks.
+    fn analysis_changed(&self) {
+        self.table.set_own_networks(&self.store.get().own_networks);
+        self.show_state();
+        self.draw_channels();
+        self.draw_analysis();
     }
 
     fn draw_details(&self) {
@@ -1606,6 +1798,7 @@ impl Window {
             w.apply_antenna();
             w.draw_signal();
             w.draw_channels();
+            w.draw_analysis();
         });
         antenna::show_dialog(
             &self.window,
@@ -1627,6 +1820,27 @@ impl Window {
     }
 }
 
+/// The name of the network that this computer uses.
+fn connected_name(rows: &[Row]) -> Option<String> {
+    rows.iter().filter(|r| r.associated).find_map(own_key)
+}
+
+/// One button per band.
+fn band_picker() -> (gtk::Box, Vec<gtk::ToggleButton>) {
+    let widget = gtk::Box::builder()
+        .valign(gtk::Align::Center)
+        .css_classes(["linked"])
+        .build();
+    let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
+    for band in BANDS {
+        let button = gtk::ToggleButton::with_label(&band.to_string());
+        button.set_group(buttons.first());
+        widget.append(&button);
+        buttons.push(button);
+    }
+    (widget, buttons)
+}
+
 /// A file that is ready to be written.
 struct Export {
     /// For the message.
@@ -1637,6 +1851,10 @@ struct Export {
 const CSS: &str = "
 .swatch { border-radius: 3px; }
 .rule-tag { border-radius: 6px; padding: 1px 6px; }
+.own-network { font-weight: bold; }
+.insight { padding: 12px; }
+.cards { background: none; }
+.cards > child { padding: 6px; background: none; }
 .filter-button { font-weight: normal; padding: 4px 10px; }
 ";
 
@@ -1688,6 +1906,7 @@ fn menu() -> gio::Menu {
     scan.append_submenu(Some("Scan _Interval"), &intervals);
     scan.append(Some("_Adapter and Antenna"), Some("win.adapter"));
     scan.append(Some("_Coloring Rules"), Some("win.rules"));
+    scan.append(Some("Anal_ysis Settings"), Some("win.analysis"));
     menu.append_section(None, &scan);
     let help = gio::Menu::new();
     help.append(Some("A_bout Wavewalk"), Some("win.about"));

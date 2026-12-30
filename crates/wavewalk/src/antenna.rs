@@ -471,6 +471,7 @@ mod tests {
             driver: None,
             bus: None,
             bands: vec![],
+            channels: vec![],
             can_monitor: None,
         };
         let value = |adapter: &Adapter, reports, title| {

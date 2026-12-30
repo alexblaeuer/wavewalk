@@ -159,6 +159,7 @@ pub mod tests {
             }),
             security: "WPA2 Personal".into(),
             security_class: SecurityClass::Wpa2Only,
+            has_tkip: false,
             generation: Some(Generation::Wifi5),
             max_rate_mbps: Some(866.7),
             first_seen: SystemTime::UNIX_EPOCH,
@@ -186,7 +187,9 @@ pub mod tests {
             mobility_domain: None,
             bss_color: None,
             multi_link_device: None,
+            beacon_airtime: None,
             relatives: Vec::new(),
+            is_own: false,
         }
     }
 

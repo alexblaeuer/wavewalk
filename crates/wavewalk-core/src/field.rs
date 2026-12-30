@@ -56,6 +56,7 @@ pub enum Field {
     MultiLinkDevice,
     Hidden,
     Connected,
+    Own,
     Status,
     FirstSeen,
 }
@@ -81,7 +82,7 @@ pub enum Value {
 
 impl Field {
     /// The first [`Self::DEFAULT_COLUMNS`] are shown unless chosen otherwise.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::Name,
         Self::Bssid,
         Self::Vendor,
@@ -120,6 +121,7 @@ impl Field {
         Self::MultiLinkDevice,
         Self::Hidden,
         Self::Connected,
+        Self::Own,
         Self::Status,
         Self::FirstSeen,
     ];
@@ -167,6 +169,7 @@ impl Field {
             Self::MultiLinkDevice => "Multi-Link Device",
             Self::Hidden => "Hidden",
             Self::Connected => "Connected",
+            Self::Own => "My Network",
             Self::Status => "Status",
             Self::FirstSeen => "First Seen",
         }
@@ -212,7 +215,8 @@ impl Field {
             | Self::RoamingV
             | Self::RoamingR
             | Self::Hidden
-            | Self::Connected => Kind::Flag,
+            | Self::Connected
+            | Self::Own => Kind::Flag,
             Self::LastSeen | Self::FirstSeen => Kind::Time,
             Self::Name
             | Self::Bssid
@@ -309,6 +313,7 @@ impl Field {
             Self::MultiLinkDevice => text(row.multi_link_device.map(|b| b.to_string())),
             Self::Hidden => flag(Some(row.is_hidden)),
             Self::Connected => flag(Some(row.associated)),
+            Self::Own => flag(Some(row.is_own)),
             Self::Status => text(Some(status(row.state).to_owned())),
             Self::FirstSeen => Some(Value::Time(row.first_seen)),
         }

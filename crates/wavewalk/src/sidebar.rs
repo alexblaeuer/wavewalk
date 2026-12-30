@@ -9,7 +9,7 @@ use std::{
 };
 
 use gtk::{gio, prelude::*};
-use wavewalk_core::{Field, Filter, QuickFilters, Row, Value};
+use wavewalk_core::{Condition, Field, Filter, Operand, Operator, QuickFilters, Row, Value};
 
 use crate::settings::SavedFilter;
 
@@ -23,6 +23,7 @@ type Counts = Vec<(Option<String>, usize)>;
 pub struct Sidebar {
     widget: gtk::ScrolledWindow,
     all: Item,
+    own: Item,
     sections: BTreeMap<Field, Section>,
     saved: Section,
     state: RefCell<State>,
@@ -31,6 +32,8 @@ pub struct Sidebar {
 
 #[derive(Default)]
 struct State {
+    /// Only the user's own networks.
+    own: bool,
     quick: QuickFilters,
     /// Names of the saved filters that are switched on.
     saved: BTreeSet<String>,
@@ -160,7 +163,11 @@ impl Sidebar {
             .build();
         let all = Item::new("All Networks");
         all.button.set_active(true);
-        content.append(&all.row);
+        let own = Item::new("My Network");
+        let networks = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        networks.append(&all.row);
+        networks.append(&own.row);
+        content.append(&networks);
         let mut sections = BTreeMap::new();
         for field in QuickFilters::FIELDS {
             let title = match field {
@@ -186,6 +193,7 @@ impl Sidebar {
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .build(),
             all,
+            own,
             sections,
             saved,
             state: RefCell::default(),
@@ -195,6 +203,13 @@ impl Sidebar {
         this.all.button.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
                 this.clear();
+            }
+        });
+        let weak = Rc::downgrade(&this);
+        this.own.button.connect_clicked(move |button| {
+            if let Some(this) = weak.upgrade() {
+                let is_on = button.is_active();
+                this.change(|state| state.own = is_on);
             }
         });
         this
@@ -225,7 +240,7 @@ impl Sidebar {
 
     pub fn is_filtering(&self) -> bool {
         let state = self.state.borrow();
-        !state.quick.is_empty() || !state.saved.is_empty()
+        state.own || !state.quick.is_empty() || !state.saved.is_empty()
     }
 
     /// The filters that are switched on. All must match.
@@ -236,7 +251,15 @@ impl Sidebar {
             .iter()
             .filter(|f| state.saved.contains(&f.name))
             .map(|f| f.filter.clone());
-        quick.into_iter().chain(saved).collect()
+        let own = state.own.then(|| {
+            let is_own = Some(Operand::Flag(true));
+            Condition::new(Field::Own, Operator::Is, is_own).map(Filter::Condition)
+        });
+        own.flatten()
+            .into_iter()
+            .chain(quick)
+            .chain(saved)
+            .collect()
     }
 
     /// Keeps a filter switched on under its new name, or switches on a new
@@ -263,6 +286,10 @@ impl Sidebar {
         count: impl Fn(&Filter) -> usize,
     ) {
         self.all.set_count("All Networks", rows.len());
+        let own = rows.iter().filter(|row| row.is_own).count();
+        self.own.set_count("My Network", own);
+        // Without any, it would only be in the way.
+        self.own.row.set_visible(own > 0 || self.state.borrow().own);
         for (field, section) in &self.sections {
             let counts = {
                 let state = self.state.borrow();
@@ -344,6 +371,7 @@ impl Sidebar {
     fn show_buttons(&self) {
         self.all.button.set_active(!self.is_filtering());
         let state = self.state.borrow();
+        self.own.button.set_active(state.own);
         for (field, section) in &self.sections {
             for (value, item) in section.items.borrow().iter() {
                 item.button.set_active(state.quick.contains(*field, value));
