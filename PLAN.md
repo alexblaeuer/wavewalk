@@ -2,7 +2,7 @@
 
 Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
 
-**Current milestone: 5** (do not start before the owner says so)
+**Current milestone: 5** (started 2026-12-30)
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
@@ -10,7 +10,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 | 2 | Decoder | R8 (decoding) | No | Done, approved 2026-12-30 |
 | 3 | Model and capture files | R10 | No | Done, approved 2026-12-30 |
 | 4 | Main window | R1, R2, R3, R12 | Final test | Done, approved 2026-12-30 |
-| 5 | Organizing | R4, R5, R6, R11 | Final test | Not started |
+| 5 | Organizing | R4, R5, R6, R11 | Final test | In progress |
 | 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Not started |
 | 7 | Packaging | General requirements | Final test | Not started |
 
@@ -88,7 +88,7 @@ Goal: find out whether live scanning works as designed before anything is built 
 ## Milestone 5: Organizing
 
 - [ ] Settings file in TOML, with safe handling of damaged or older files
-- [ ] Filter engine in `wavewalk-core`: field, operator, value, AND/OR
+- [x] Filter engine in `wavewalk-core`: field, operator, value, AND/OR
 - [ ] Filter editor, saved filters and sidebar quick filters (R5)
 - [ ] Ordered coloring rules; color is never the only signal (R5)
 - [ ] Grouping by name, access point and vendor, with summaries (R4)

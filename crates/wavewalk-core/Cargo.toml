@@ -7,7 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+csv.workspace = true
+serde.workspace = true
 wavewalk-ie.workspace = true
+
+[dev-dependencies]
+toml.workspace = true
 
 [lints]
 workspace = true

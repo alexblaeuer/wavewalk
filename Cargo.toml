@@ -12,12 +12,15 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 adw = { package = "libadwaita", version = "0.9.2", features = ["v1_5"] }
 async-channel = "2.5"
+csv = "1.4"
 futures = "0.3"
 gtk = { package = "gtk4", version = "0.11.5", features = ["gnome_46"] }
 pangocairo = "0.22"
 pcap-file = "3.0.0"
+serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "time"] }
+toml = "1.2"
 wavewalk-core = { path = "crates/wavewalk-core" }
 wavewalk-ie = { path = "crates/wavewalk-ie" }
 wavewalk-source = { path = "crates/wavewalk-source" }
