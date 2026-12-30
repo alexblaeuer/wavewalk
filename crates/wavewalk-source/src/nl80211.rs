@@ -391,7 +391,6 @@ fn survey(info: &[Nl80211SurveyInfo]) -> Option<ChannelSurvey> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Ssid;
 
     const BSSID: [u8; 6] = [0x02, 0, 0, 0, 0, 1];
 
@@ -411,7 +410,7 @@ mod tests {
         assert_eq!(seen.signal, Some(Signal::Mbm(-6500)));
         assert_eq!(seen.age, Some(Duration::from_millis(1500)));
         assert!(seen.associated);
-        assert_eq!(seen.ssid(), Some(Ssid::Name(b"Home".to_vec())));
+        assert_eq!(seen.elements, b"\x00\x04Home");
     }
 
     #[test]
@@ -423,7 +422,7 @@ mod tests {
         .unwrap();
         assert_eq!((seen.signal, seen.age, seen.capability), (None, None, None));
         assert!(!seen.associated);
-        assert_eq!(seen.ssid(), None);
+        assert!(seen.elements.is_empty());
     }
 
     #[test]

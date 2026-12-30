@@ -2,12 +2,12 @@
 
 Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
 
-**Current milestone: 1**
+**Current milestone: 2**
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
-| 1 | Scan proof | R1 (part) | Yes | Finished, waiting for approval |
-| 2 | Decoder | R8 (decoding) | No | Not started |
+| 1 | Scan proof | R1 (part) | Yes | Done, approved 2026-12-30 |
+| 2 | Decoder | R8 (decoding) | No | In progress |
 | 3 | Model and capture files | R10 | No | Not started |
 | 4 | Main window | R1, R2, R3, R12 | Final test | Not started |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Not started |
@@ -39,14 +39,14 @@ Goal: find out whether live scanning works as designed before anything is built 
 
 ## Milestone 2: Decoder (`wavewalk-ie`)
 
-- [ ] Element iterator that survives truncated and oversized elements
-- [ ] Basic elements: SSID, rates, DS parameter, TIM, country, BSS load
-- [ ] Security: RSN, RSN extension, WPA, WPS. Derive one security label, including OWE and WPA3 transition modes
-- [ ] HT, VHT, HE, HE 6 GHz, and EHT with basic Multi-Link data
-- [ ] 802.11k, r and v capabilities, reduced neighbor report, multiple BSSID
-- [ ] Derived values: channel width, center frequency, generation, streams, maximum data rate
-- [ ] Unknown elements kept as raw bytes
-- [ ] Unit tests per element, with valid, truncated and malformed input
+- [x] Element iterator that survives truncated and oversized elements
+- [x] Basic elements: SSID, rates, DS parameter, TIM, country, BSS load
+- [x] Security: RSN, RSN extension, WPA, WPS. Derive one security label, including OWE and WPA3 transition modes
+- [x] HT, VHT, HE, HE 6 GHz, and EHT with basic Multi-Link data
+- [x] 802.11k, r and v capabilities, reduced neighbor report, multiple BSSID
+- [x] Derived values: channel width, center frequency, generation, streams, maximum data rate
+- [x] Unknown elements kept as raw bytes
+- [x] Unit tests per element, with valid, truncated and malformed input
 - [ ] Fuzz target (`cargo-fuzz` needs a nightly toolchain, for this step only)
 
 **Done when**
@@ -149,6 +149,12 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | Decoder check: `tools/compare-wireshark.py` compares with Wireshark 4.2.2. No difference in 12 invented networks (523 fields) and in three live scans (10 to 15 networks). Live data covered Wi-Fi 4 to 6 only; Wi-Fi 6E, Wi-Fi 7, 802.1X, OWE, WEP and hidden names were checked with invented data only |
+| 2026-12-30 | Test networks are kept as commented hex in `crates/wavewalk-ie/samples/beacons.txt`, not as a capture |
+| 2026-12-30 | Security label: WPA3-Enterprise means 802.1X with SHA-256 and protected management frames. WPA3 offered only in a Wi-Fi Alliance "RSN override" element counts as WPA2/WPA3 |
+| 2026-12-30 | Channel width comes from the newest element that agrees with the frequency on which the network was heard. On 6 GHz it stays unknown without such an element |
+| 2026-12-30 | Maximum data rate uses the current channel width and the better direction. It ignores left-out channel parts (puncturing) |
+| 2026-12-30 | `wavewalk-source` delivers raw elements only. `wavewalk-ie` decodes them, so capture files can use the same path |
 | 2026-12-30 | The owner moved the scan helper to a future release. A draft is in commit `c9a30ee` (`crates/wavewalk-scan-helper`) and was removed after it. It was refused without `cap_net_admin`, as expected; a scan with it was never tested |
 | 2026-12-30 | Scan results matched `iw dev <interface> scan dump` in 4 of 4 comparisons (7 to 11 networks: BSSID, frequency, name). No hidden network was in range |
 | 2026-12-30 | NetworkManager 1.46 accepts early requests and queues them; it does not refuse them. Its source sets the gap between scan starts to 8 s when connected and 1.5 s when not. Only the connected case was measured |

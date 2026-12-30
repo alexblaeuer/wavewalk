@@ -10,13 +10,11 @@ mod error;
 mod network_manager;
 mod nl80211;
 mod rfkill;
-mod ssid;
 
 use std::time::{Duration, SystemTime};
 
 pub use error::SourceError;
 pub use nl80211::{Interface, InterfaceMode, Nl80211Source, ScanEvent, list_interfaces};
-pub use ssid::Ssid;
 
 /// A place that observations of networks come from.
 ///
@@ -83,13 +81,6 @@ pub struct Observation {
     pub elements: Vec<u8>,
     /// Raw information elements from the latest beacon, if one was heard.
     pub beacon_elements: Option<Vec<u8>>,
-}
-
-impl Observation {
-    /// The network name, or `None` if no valid name element was sent.
-    pub fn ssid(&self) -> Option<Ssid> {
-        Ssid::from_elements(&self.elements)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

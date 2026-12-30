@@ -13,5 +13,8 @@ tokio.workspace = true
 wl-nl80211.workspace = true
 zbus.workspace = true
 
+[dev-dependencies]
+wavewalk-ie.workspace = true
+
 [lints]
 workspace = true

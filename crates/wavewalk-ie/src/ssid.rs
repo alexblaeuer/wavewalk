@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Decodes the network name only. The full decoder follows in `wavewalk-ie`.
+//! The network name.
 
 use std::fmt::{self, Write};
 
-const SSID_ELEMENT: u8 = 0;
 const SSID_MAX_LEN: usize = 32;
 
 /// A network name. It is any 0 to 32 bytes, chosen by a stranger.
@@ -16,20 +15,8 @@ pub enum Ssid {
 }
 
 impl Ssid {
-    /// Finds the name in raw information elements. `None` if there is no name
-    /// element, or if it is truncated or too long.
-    pub fn from_elements(mut elements: &[u8]) -> Option<Self> {
-        while let [id, len, rest @ ..] = elements {
-            let (body, next) = rest.split_at_checked(usize::from(*len))?;
-            if *id == SSID_ELEMENT {
-                return Self::from_bytes(body);
-            }
-            elements = next;
-        }
-        None
-    }
-
-    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+    /// `None` if the name is longer than the standard allows.
+    pub fn new(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > SSID_MAX_LEN {
             None
         } else if bytes.iter().all(|&b| b == 0) {
@@ -77,46 +64,13 @@ fn write_hex(f: &mut fmt::Formatter<'_>, bytes: &[u8]) -> fmt::Result {
 mod tests {
     use super::*;
 
-    fn name(bytes: &[u8]) -> Option<Ssid> {
-        Some(Ssid::Name(bytes.to_vec()))
-    }
-
     #[test]
-    fn finds_name_after_other_elements() {
-        assert_eq!(
-            Ssid::from_elements(b"\x01\x02\x82\x84\x00\x04Home\x03\x01\x06"),
-            name(b"Home")
-        );
-    }
-
-    #[test]
-    fn hidden_names() {
-        assert_eq!(Ssid::from_elements(&[0, 0]), Some(Ssid::Hidden));
-        assert_eq!(Ssid::from_elements(&[0, 3, 0, 0, 0]), Some(Ssid::Hidden));
-    }
-
-    #[test]
-    fn malformed_input_gives_no_name() {
-        for bad in [
-            &b""[..],
-            b"\x00",
-            b"\x00\x05Home",
-            b"\x01\xff\x00",
-            b"\x01\x01\x82",
-        ] {
-            assert_eq!(Ssid::from_elements(bad), None, "{bad:?}");
-        }
-        let mut long = vec![0, 33];
-        long.extend([b'a'; 33]);
-        assert_eq!(Ssid::from_elements(&long), None);
-    }
-
-    #[test]
-    fn every_truncation_is_survived() {
-        let elements = b"\x01\x02\x82\x84\x00\x04Home";
-        for end in 0..elements.len() {
-            assert_eq!(Ssid::from_elements(&elements[..end]), None);
-        }
+    fn names() {
+        assert_eq!(Ssid::new(b"Home"), Some(Ssid::Name(b"Home".to_vec())));
+        assert_eq!(Ssid::new(b""), Some(Ssid::Hidden));
+        assert_eq!(Ssid::new(&[0; 8]), Some(Ssid::Hidden));
+        assert!(Ssid::new(&[b'a'; 32]).is_some());
+        assert_eq!(Ssid::new(&[b'a'; 33]), None);
     }
 
     #[test]

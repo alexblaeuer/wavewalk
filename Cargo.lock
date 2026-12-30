@@ -564,12 +564,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wavewalk-ie"
+version = "0.1.0"
+
+[[package]]
 name = "wavewalk-source"
 version = "0.1.0"
 dependencies = [
  "futures",
  "thiserror",
  "tokio",
+ "wavewalk-ie",
  "wl-nl80211",
  "zbus",
 ]

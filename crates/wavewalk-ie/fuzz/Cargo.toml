@@ -1,0 +1,26 @@
+# Run with a nightly toolchain, from crates/wavewalk-ie:
+#   cargo +nightly fuzz run decode -- -max_total_time=600
+
+[package]
+name = "wavewalk-ie-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+wavewalk-ie = { path = ".." }
+
+[[bin]]
+name = "decode"
+path = "fuzz_targets/decode.rs"
+test = false
+doc = false
+bench = false
+
+# Not part of the main workspace: it needs a nightly toolchain.
+[workspace]

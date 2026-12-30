@@ -2,13 +2,15 @@
 
 //! Scans once and prints a table.
 //!
-//! `scan [INTERFACE] [--no-refresh]`. Without a name it takes the first
-//! managed interface.
+//! `scan [INTERFACE] [--no-refresh] [--samples]`. Without a name it takes the
+//! first managed interface. `--samples` prints the raw elements instead, in
+//! the form that `tools/compare-wireshark.py` reads.
 //!
 //! The output holds real network names. Do not commit it.
 
 use std::{cmp::Reverse, process::ExitCode, time::Duration};
 
+use wavewalk_ie::{Summary, decode};
 use wavewalk_source::{
     InterfaceMode, Nl80211Source, Refresh, ScanSource, Signal, Snapshot, SourceError,
     list_interfaces,
@@ -25,18 +27,19 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), SourceError> {
-    let (mut wanted, mut refresh) = (None, true);
+    let (mut wanted, mut refresh, mut samples) = (None, true, false);
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
             "--no-refresh" => refresh = false,
+            "--samples" => samples = true,
             _ => wanted = Some(argument),
         }
     }
 
     let interfaces = list_interfaces()?;
-    println!("Wi-Fi interfaces:");
+    eprintln!("Wi-Fi interfaces:");
     for interface in &interfaces {
-        println!("  {} ({})", interface.name, interface.mode);
+        eprintln!("  {} ({})", interface.name, interface.mode);
     }
     let name = wanted
         .or_else(|| {
@@ -52,15 +55,20 @@ fn run() -> Result<(), SourceError> {
         // A failed refresh is reported, and the known results still follow.
         match source.refresh(Duration::from_secs(20)) {
             Ok(Refresh::Completed { channels: Some(n) }) => {
-                println!("Scan finished, {n} channels.");
+                eprintln!("Scan finished, {n} channels.");
             }
-            Ok(Refresh::Completed { channels: None }) => println!("Scan finished."),
-            Ok(Refresh::Aborted) => println!("The scan was cancelled. Showing known results."),
-            Ok(Refresh::TimedOut) => println!("No scan finished in time. Showing known results."),
-            Err(error) => println!("{error}"),
+            Ok(Refresh::Completed { channels: None }) => eprintln!("Scan finished."),
+            Ok(Refresh::Aborted) => eprintln!("The scan was cancelled. Showing known results."),
+            Ok(Refresh::TimedOut) => eprintln!("No scan finished in time. Showing known results."),
+            Err(error) => eprintln!("{error}"),
         }
     }
-    print(source.snapshot()?);
+    let snapshot = source.snapshot()?;
+    if samples {
+        print_samples(&snapshot);
+    } else {
+        print(snapshot);
+    }
     Ok(())
 }
 
@@ -72,8 +80,8 @@ fn print(mut snapshot: Snapshot) {
         })
     });
     println!(
-        "\n  {:<17}  {:>5}  {:>10}  {:>8}  {:>8}  NAME",
-        "BSSID", "MHZ", "SIGNAL", "AGE", "ELEMENTS"
+        "\n  {:<17}  {:>5}  {:>10}  {:>7}  {:>9}  {:<8}  {:>10}  {:<22}  NAME",
+        "BSSID", "MHZ", "SIGNAL", "AGE", "WIDTH", "WI-FI", "MAX RATE", "SECURITY"
     );
     for o in &snapshot.observations {
         let bssid = o.bssid.map(|b| format!("{b:02x}")).join(":");
@@ -85,12 +93,19 @@ fn print(mut snapshot: Snapshot) {
         let age = o
             .age
             .map_or("n/a".into(), |a| format!("{:.1} s", a.as_secs_f64()));
-        let name = o.ssid().map_or("(no valid name)".into(), |s| s.to_string());
+        let summary = Summary::new(&decode(&o.elements), o.frequency_mhz, o.capability);
+        let text = |value: Option<String>| value.unwrap_or("n/a".into());
         println!(
-            "{} {bssid:<17}  {:>5}  {signal:>10}  {age:>8}  {:>6} B  {name}",
+            "{} {bssid:<17}  {:>5}  {signal:>10}  {age:>7}  {:>9}  {:<8}  {:>10}  {:<22}  {}",
             if o.associated { '*' } else { ' ' },
             o.frequency_mhz,
-            o.elements.len(),
+            text(summary.channel.map(|c| c.width.to_string())),
+            text(summary.generation.map(|g| g.to_string())),
+            text(summary.max_rate_mbps.map(|r| format!("{r:.0} Mbit/s"))),
+            summary.security,
+            summary
+                .ssid
+                .map_or("(no valid name)".into(), |s| s.to_string()),
         );
     }
     println!(
@@ -115,6 +130,23 @@ fn print(mut snapshot: Snapshot) {
             show(s.noise_dbm.map(|v| format!("{v} dBm"))),
             show(s.active_ms.map(|v| format!("{v} ms"))),
             show(s.busy_ms.map(|v| format!("{v} ms"))),
+        );
+    }
+}
+
+fn print_samples(snapshot: &Snapshot) {
+    for (index, o) in snapshot.observations.iter().enumerate() {
+        println!(
+            "= live {index}\nfrequency {}\ncapability {:04x}",
+            o.frequency_mhz,
+            o.capability.unwrap_or_default()
+        );
+        println!(
+            "{}\n",
+            o.elements
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
         );
     }
 }
