@@ -1,0 +1,155 @@
+# Plan for release 1
+
+Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
+
+**Current milestone: 1**
+
+| No. | Milestone | Requirements | Needs the ThinkPad | Status |
+|---|---|---|---|---|
+| 1 | Scan proof | R1 (part) | Yes | Not started |
+| 2 | Decoder | R8 (decoding) | No | Not started |
+| 3 | Model and capture files | R10 | No | Not started |
+| 4 | Main window | R1, R2, R3, R12 | Final test | Not started |
+| 5 | Organizing | R4, R5, R6, R11 | Final test | Not started |
+| 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Not started |
+| 7 | Packaging | General requirements | Final test | Not started |
+
+Each milestone ends with a stop for the owner's test and approval.
+
+## Milestone 1: Scan proof
+
+Goal: find out whether live scanning works as designed before anything is built on it.
+
+- [ ] Create the Cargo workspace with `license = "GPL-3.0-or-later"`, `.gitignore`, and the crates `wavewalk-source` and `wavewalk-scan-helper`
+- [ ] List Wi-Fi interfaces through nl80211
+- [ ] Read scan results as a normal user: BSSID, frequency, signal, age, raw elements
+- [ ] Decode only the network name for now, safely
+- [ ] Request a scan through NetworkManager over D-Bus, and detect when it has finished
+- [ ] Measure how often NetworkManager really scans when asked every 2, 5 and 10 seconds
+- [ ] Write the helper: accept one interface name, trigger one scan, exit. Test it with `cap_net_admin`
+- [ ] Read survey data, and note whether this adapter reports noise, active time and busy time
+- [ ] Define the `ScanSource` trait from what was learned
+- [ ] Example program `scan` that prints a table of the results
+- [ ] Clear messages for: no adapter, Wi-Fi off, NetworkManager missing, permission denied
+
+**Done when**
+- The results match `iw dev <interface> scan dump` taken directly afterwards: same BSSIDs, frequencies and names.
+- The findings below are filled in: adapter, kernel, scan rate, noise, survey data and 6 GHz.
+- The owner has decided whether the helper is needed in release 1.
+
+## Milestone 2: Decoder (`wavewalk-ie`)
+
+- [ ] Element iterator that survives truncated and oversized elements
+- [ ] Basic elements: SSID, rates, DS parameter, TIM, country, BSS load
+- [ ] Security: RSN, RSN extension, WPA, WPS. Derive one security label, including OWE and WPA3 transition modes
+- [ ] HT, VHT, HE, HE 6 GHz, and EHT with basic Multi-Link data
+- [ ] 802.11k, r and v capabilities, reduced neighbor report, multiple BSSID
+- [ ] Derived values: channel width, center frequency, generation, streams, maximum data rate
+- [ ] Unknown elements kept as raw bytes
+- [ ] Unit tests per element, with valid, truncated and malformed input
+- [ ] Fuzz target (`cargo-fuzz` needs a nightly toolchain, for this step only)
+
+**Done when**
+- Decoded values match Wireshark on the sample captures.
+- The fuzz target runs for 10 minutes without a panic.
+
+## Milestone 3: Model and capture files (`wavewalk-core`, `wavewalk-source`)
+
+- [ ] Network model with raw bytes, decoded values and `Option` for everything that may be missing
+- [ ] Merge by BSSID, signal history with a size limit, stale and removed states
+- [ ] Vendor lookup from bundled IEEE data, and a script to refresh it
+- [ ] PCAP and PCAPNG reader for link types 105 and 127
+- [ ] Radiotap parsing: frequency, signal, noise
+- [ ] Use frame timestamps, not the current time, for history from files
+- [ ] Skip damaged packets, and count them
+- [ ] Mock source with 300 changing networks
+- [ ] Generated or anonymized sample captures
+
+**Done when**
+- A sample capture gives the expected network list in an automated test.
+
+## Milestone 4: Main window (`wavewalk`)
+
+- [ ] Application window with header bar, sidebar, table and lower panel, as in "Visual design" in `SPEC.md`
+- [ ] Worker thread and channel to the interface
+- [ ] Adapter picker, plug and unplug, start, pause, scan interval (R1, R12)
+- [ ] Network table with sorting and search; hidden networks labeled; in-place updates (R2)
+- [ ] Signal graph (R3)
+- [ ] Channel graph for 2.4, 5 and 6 GHz (R3)
+- [ ] One fixed color per network across all views, readable in light and dark style
+- [ ] Open capture files from the menu, with a clear "from file" marker (R10)
+- [ ] Adapter information and antenna profiles with visible offset (R12)
+- [ ] Error, empty and loading states
+
+**Done when**
+- A live scan runs for one hour with no crash and no steady memory growth.
+- The window stays responsive with 300 mock networks.
+
+## Milestone 5: Organizing
+
+- [ ] Settings file in TOML, with safe handling of damaged or older files
+- [ ] Filter engine in `wavewalk-core`: field, operator, value, AND/OR
+- [ ] Filter editor, saved filters and sidebar quick filters (R5)
+- [ ] Ordered coloring rules; color is never the only signal (R5)
+- [ ] Grouping by name, access point and vendor, with summaries (R4)
+- [ ] Column choice, order and width; named layouts; decoded fields as columns (R6)
+- [ ] CSV export of table and signal history (R11)
+
+**Done when**
+- Filters, rules and layouts survive a restart.
+- Exported files open correctly in LibreOffice, including names with commas, quotes, emoji and leading `=`.
+
+## Milestone 6: Analysis
+
+- [ ] Details panel: element tree with decoded fields and raw hex (R8)
+- [ ] Utilization: reported, measured and beacon overhead, each with its source (R9)
+- [ ] Insight rules with severity, evidence and recommendation (R7)
+- [ ] Channel table and quietest-channel suggestion, with reasons (R13)
+- [ ] Mark own networks, offering the connected one first (R14)
+- [ ] "My network" check with its three groups and "could not check" (R14)
+- [ ] Settings for thresholds
+
+**Done when**
+- Every insight rule and every "My network" check has a test that triggers it, one that does not, and one with missing data.
+- The channel suggestion never names a channel that the regulatory data disallows (tested).
+
+## Milestone 7: Packaging
+
+- [ ] Trademark check for "Wavewalk", before anything is published (owner; see findings)
+- [ ] Final application ID, based on an account or domain the owner controls (owner decides)
+- [ ] Install the icons from `design/` in the right sizes and places
+- [ ] License shown in the About window, README, AppStream metadata and `.deb`; licenses of all dependencies checked
+- [ ] Desktop entry and AppStream metadata
+- [ ] `.deb` package, with the helper if the owner chose it
+- [ ] README: installation, permissions, known limits, privacy
+- [ ] Keyboard and screen reader check
+- [ ] Go through R1 to R14 and confirm each one
+
+**Done when**
+- It installs, runs and uninstalls cleanly on a fresh Ubuntu 24.04.
+
+## Decisions and findings
+
+Already known:
+- Reading scan results and survey data needs no admin rights. Starting a scan does (checked in the kernel source).
+- `gtk4` 0.11.5 and `libadwaita` 0.9.2 build and open a window on Ubuntu 24.04 (tested in a virtual display).
+- `wl-nl80211` 0.9.0 exposes raw element bytes and survey data.
+
+To fill in during milestone 1:
+
+| Question | Answer |
+|---|---|
+| Adapter and driver | |
+| Kernel version | |
+| Bands, including 6 GHz | |
+| Reports noise | |
+| Reports survey data | |
+| Real scan rate through NetworkManager | |
+| Helper needed in release 1 | |
+
+| Date | Decision or finding |
+|---|---|
+| 2026-12-30 | Name: Wavewalk, chosen by the owner. `wavewalk` was free on crates.io on this day |
+| 2026-12-30 | Quick US trademark search: the WAVEWALK entries checked are dead (WaveWalk, Inc., kayaks). That company may still use the name. Swiss and EU registers not checked |
+| 2026-12-29 | License: GPL-3.0-or-later, chosen by the owner |
+| 2026-12-29 | Release 1 scope fixed by the owner: R1 to R14 |
