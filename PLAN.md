@@ -6,7 +6,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
-| 1 | Scan proof | R1 (part) | Yes | Not started |
+| 1 | Scan proof | R1 (part) | Yes | Helper test and owner's decision open |
 | 2 | Decoder | R8 (decoding) | No | Not started |
 | 3 | Model and capture files | R10 | No | Not started |
 | 4 | Main window | R1, R2, R3, R12 | Final test | Not started |
@@ -20,17 +20,17 @@ Each milestone ends with a stop for the owner's test and approval.
 
 Goal: find out whether live scanning works as designed before anything is built on it.
 
-- [ ] Create the Cargo workspace with `license = "GPL-3.0-or-later"`, `.gitignore`, and the crates `wavewalk-source` and `wavewalk-scan-helper`
-- [ ] List Wi-Fi interfaces through nl80211
-- [ ] Read scan results as a normal user: BSSID, frequency, signal, age, raw elements
-- [ ] Decode only the network name for now, safely
-- [ ] Request a scan through NetworkManager over D-Bus, and detect when it has finished
-- [ ] Measure how often NetworkManager really scans when asked every 2, 5 and 10 seconds
+- [x] Create the Cargo workspace with `license = "GPL-3.0-or-later"`, `.gitignore`, and the crates `wavewalk-source` and `wavewalk-scan-helper`
+- [x] List Wi-Fi interfaces through nl80211
+- [x] Read scan results as a normal user: BSSID, frequency, signal, age, raw elements
+- [x] Decode only the network name for now, safely
+- [x] Request a scan through NetworkManager over D-Bus, and detect when it has finished
+- [x] Measure how often NetworkManager really scans when asked every 2, 5 and 10 seconds
 - [ ] Write the helper: accept one interface name, trigger one scan, exit. Test it with `cap_net_admin`
-- [ ] Read survey data, and note whether this adapter reports noise, active time and busy time
-- [ ] Define the `ScanSource` trait from what was learned
-- [ ] Example program `scan` that prints a table of the results
-- [ ] Clear messages for: no adapter, Wi-Fi off, NetworkManager missing, permission denied
+- [x] Read survey data, and note whether this adapter reports noise, active time and busy time
+- [x] Define the `ScanSource` trait from what was learned
+- [x] Example program `scan` that prints a table of the results
+- [x] Clear messages for: no adapter, Wi-Fi off, NetworkManager missing, permission denied
 
 **Done when**
 - The results match `iw dev <interface> scan dump` taken directly afterwards: same BSSIDs, frequencies and names.
@@ -139,16 +139,24 @@ To fill in during milestone 1:
 
 | Question | Answer |
 |---|---|
-| Adapter and driver | |
-| Kernel version | |
-| Bands, including 6 GHz | |
-| Reports noise | |
-| Reports survey data | |
-| Real scan rate through NetworkManager | |
+| Adapter and driver | Intel Alder Lake-P PCH CNVi WiFi (rev 01), `iwlwifi` |
+| Kernel version | 7.0.0-56-generic, Ubuntu 24.04.5 |
+| Bands, including 6 GHz | 2.4, 5 and 6 GHz supported and allowed. No 6 GHz network was in range, so receiving one is untested |
+| Reports noise | No |
+| Reports survey data | No. The survey reply is empty, also with `iw`, also after a scan |
+| Real scan rate through NetworkManager | Connected: about every 8 s at best. Asked every 2 s: 5 scans in 40 s; every 5 s: 5; every 10 s: 4. A scan takes 2.4 to 5 s |
 | Helper needed in release 1 | |
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | Scan results matched `iw dev <interface> scan dump` in 4 of 4 comparisons (7 to 11 networks: BSSID, frequency, name). No hidden network was in range |
+| 2026-12-30 | NetworkManager 1.46 accepts early requests and queues them; it does not refuse them. Its source sets the gap between scan starts to 8 s when connected and 1.5 s when not. Only the connected case was measured |
+| 2026-12-30 | The end of a scan is taken from the kernel's `scan` multicast group. A normal user can listen to it, and it also works for scans that NetworkManager did not start |
+| 2026-12-30 | On this adapter, SNR and measured utilization (R7, R9, R13) will be "not reported" |
+| 2026-12-30 | `ScanSource` separates `refresh` from `snapshot`, so a refused scan cannot empty the results. Calls block and belong on a worker thread |
+| 2026-12-30 | `wl-nl80211` 0.9.0 swaps survey receive and transmit time when decoding. Neither is used. Check again before using them |
+| 2026-12-30 | `zbus` reports standard D-Bus errors as `Error::FDO`, others as `Error::MethodError`. Both must be handled |
+| 2026-12-30 | Messages tested for real: NetworkManager missing, unknown interface, helper without permission. By unit test only: no adapter, Wi-Fi off, scan denied by PolicyKit |
 | 2026-12-30 | Name: Wavewalk, chosen by the owner. `wavewalk` was free on crates.io on this day |
 | 2026-12-30 | Quick US trademark search: the WAVEWALK entries checked are dead (WaveWalk, Inc., kayaks). That company may still use the name. Swiss and EU registers not checked |
 | 2026-12-29 | License: GPL-3.0-or-later, chosen by the owner |
