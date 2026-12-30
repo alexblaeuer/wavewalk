@@ -144,7 +144,7 @@ Checked in the Linux kernel source (`net/wireless/nl80211.c`):
 So reading and triggering are separate:
 1. The app reads results through nl80211 as a normal user.
 2. By default it asks NetworkManager over D-Bus (`RequestScan`) to scan. Expect NetworkManager to limit how often.
-3. Optional: a small helper program with `cap_net_admin` triggers scans directly, for faster updates or systems without
+3. Future release, not in release 1: a small helper program with `cap_net_admin` triggers scans directly, for faster updates or systems without
    NetworkManager. It accepts only "scan this interface" and holds no other logic.
 4. If neither works, the app shows the results the kernel already has and explains why it cannot refresh.
 
@@ -157,7 +157,7 @@ Verify steps 2 and 3 on a real machine in milestone 1 before building on them.
 | `wavewalk-ie` | Decodes information elements from bytes. No I/O |
 | `wavewalk-core` | Network model, merging, history, grouping, filters, insights, utilization |
 | `wavewalk-source` | `ScanSource` trait, with nl80211, capture file and mock versions |
-| `wavewalk-scan-helper` | The small privileged helper |
+| `wavewalk-scan-helper` | The small privileged helper. Future release, not in release 1 |
 | `wavewalk` | GTK 4 / libadwaita application |
 
 All data enters through `ScanSource`. This is what later allows remote sensors and passive capture.
@@ -233,7 +233,7 @@ Finish each one, with tests passing, before starting the next.
 4. **Main window:** R1 to R3 and R12. *Done when* a live scan runs for one hour with no crash and no steady memory growth.
 5. **Organizing:** R4 to R6 and R11. *Done when* filters, rules and layouts survive a restart.
 6. **Analysis:** R7 to R9, R13 and R14. *Done when* every insight rule has one test that triggers it and one that does not.
-7. **Packaging:** README, `.deb` with desktop entry and icon, and helper setup. *Done when* it installs and runs on a
+7. **Packaging:** README, `.deb` with desktop entry and icon. *Done when* it installs and runs on a
    clean Ubuntu 24.04.
 
 ### Testing without Wi-Fi hardware
@@ -280,6 +280,7 @@ Offered for release 1 and left out by the owner:
 | AP finder with audio tone | Hamina Onsite | Fast scans on one channel |
 | Passive scan and connected clients | WiFi Explorer | Monitor mode adapter, helper |
 | Survey heatmaps on a floor plan | NetSpot, Hamina Onsite | Floor plan editor, position input |
+| Scan helper: faster updates, and scanning without NetworkManager | – | Privileged helper with `cap_net_admin`, see "Permissions" |
 
 Worth considering later:
 

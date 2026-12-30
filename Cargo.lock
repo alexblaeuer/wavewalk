@@ -564,15 +564,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wavewalk-scan-helper"
-version = "0.1.0"
-dependencies = [
- "futures",
- "tokio",
- "wl-nl80211",
-]
-
-[[package]]
 name = "wavewalk-source"
 version = "0.1.0"
 dependencies = [
