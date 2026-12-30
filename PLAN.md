@@ -9,7 +9,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 | 1 | Scan proof | R1 (part) | Yes | Done, approved 2026-12-30 |
 | 2 | Decoder | R8 (decoding) | No | Done, approved 2026-12-30 |
 | 3 | Model and capture files | R10 | No | Done, approved 2026-12-30 |
-| 4 | Main window | R1, R2, R3, R12 | Final test | Not started |
+| 4 | Main window | R1, R2, R3, R12 | Final test | One-hour test running |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Not started |
 | 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Not started |
 | 7 | Packaging | General requirements | Final test | Not started |
@@ -70,16 +70,16 @@ Goal: find out whether live scanning works as designed before anything is built 
 
 ## Milestone 4: Main window (`wavewalk`)
 
-- [ ] Application window with header bar, sidebar, table and lower panel, as in "Visual design" in `SPEC.md`
-- [ ] Worker thread and channel to the interface
-- [ ] Adapter picker, plug and unplug, start, pause, scan interval (R1, R12)
-- [ ] Network table with sorting and search; hidden networks labeled; in-place updates (R2)
-- [ ] Signal graph (R3)
-- [ ] Channel graph for 2.4, 5 and 6 GHz (R3)
-- [ ] One fixed color per network across all views, readable in light and dark style
-- [ ] Open capture files from the menu, with a clear "from file" marker (R10)
-- [ ] Adapter information and antenna profiles with visible offset (R12)
-- [ ] Error, empty and loading states
+- [x] Application window with header bar, sidebar, table and lower panel, as in "Visual design" in `SPEC.md`
+- [x] Worker thread and channel to the interface
+- [x] Adapter picker, plug and unplug, start, pause, scan interval (R1, R12)
+- [x] Network table with sorting and search; hidden networks labeled; in-place updates (R2)
+- [x] Signal graph (R3)
+- [x] Channel graph for 2.4, 5 and 6 GHz (R3)
+- [x] One fixed color per network across all views, readable in light and dark style
+- [x] Open capture files from the menu, with a clear "from file" marker (R10)
+- [x] Adapter information and antenna profiles with visible offset (R12)
+- [x] Error, empty and loading states
 
 **Done when**
 - A live scan runs for one hour with no crash and no steady memory growth.
@@ -149,6 +149,15 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | Antenna layout approved by the owner: one dialog "Adapter and Antenna" with adapter facts and profiles. Profiles are kept in memory only until the settings file of milestone 5 |
+| 2026-12-30 | Until their milestones, the lower panel has only Signal and Channels, and the sidebar only counts per band. The remaining views, grouping and quick filters are not shown as empty places |
+| 2026-12-30 | After a failed scan, networks become stale but none is removed, so that a long failure cannot empty the table |
+| 2026-12-30 | Radios with the same name share a color and differ by dashes. A hidden network keeps its color when its name becomes known. With one network selected, the signal graph also shows the other radios of that name, 8 lines at most |
+| 2026-12-30 | `wl-nl80211` 0.9.0 loses the Wi-Fi 6 and 7 abilities of adapters: it reads list positions as attribute types. `wavewalk-source` decodes these attributes itself. Result compared with `iw phy` on the ThinkPad: same bands and widths |
+| 2026-12-30 | New small dependencies: `pangocairo` (text in the graphs, part of gtk-rs) and `async-channel` (worker to interface), both with a permissive license |
+| 2026-12-30 | Adapters are looked for every 2 s. Unplugging was only simulated, by blocking netlink for the program. Test it with a real USB adapter |
+| 2026-12-30 | `wavewalk --mock 300` shows invented networks. With them, in a virtual display without graphics acceleration, each scan blocks the interface for 20 to 30 ms and drawing for about 40 ms. The first filling takes about 0.5 s. At 20 scans per second and a short history, memory did not grow |
+| 2026-12-30 | A 96 MB capture file opened within 3 s, with no pause above 0.13 s |
 | 2026-12-30 | Milestones 1 to 3 are on the local branch `milestone-1`, not merged into `main` and not pushed. The ThinkPad has GTK 4.14.5 and libadwaita 1.5.0 with their development files |
 | 2026-12-30 | Capture reader: tested with generated files only, not with a real monitor mode capture. `tools/make-captures.py` writes the samples. Fuzzing for 75 s found no panic. A 99 MB file took 3.8 s and 34 MB of memory |
 | 2026-12-30 | Files are delivered in parts, one per `refresh`, until `EndOfData`. Data from the mock source has its own kind, so that it can be marked |
