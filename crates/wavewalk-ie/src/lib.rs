@@ -8,6 +8,7 @@
 //! [`decode`] gives the elements, [`Summary`] what they mean together.
 
 mod ap_name;
+mod details;
 mod element;
 mod management;
 mod phy;
@@ -18,6 +19,7 @@ mod summary;
 mod wps;
 
 pub use ap_name::{ApName, ApVendor};
+pub use details::Detail;
 pub use element::{BssLoad, Country, CountryBand, Data, Element, Rate, Tim, decode};
 pub use management::{
     ExtendedCapabilities, LinkProfile, MobilityDomain, MultiLink, MultiLinkKind, MultipleBssid,

@@ -102,6 +102,10 @@ fn nothing_known_stays_unknown() {
 fn damaged_samples_do_not_panic() {
     // A small stand-in for the fuzzer, which needs a nightly toolchain.
     for s in samples::read(include_str!("../samples/beacons.txt")) {
+        for element in decode(&s.elements) {
+            let is_decoded = !matches!(element.data, Data::Unknown);
+            assert_eq!(!element.details([2; 6]).is_empty(), is_decoded);
+        }
         for i in 0..s.elements.len() {
             let _ = Summary::new(&decode(&s.elements[..i]), Some(s.frequency_mhz), None);
             for value in [0x00, 0x7f, 0xff] {
@@ -111,6 +115,9 @@ fn damaged_samples_do_not_panic() {
                 let raw: Vec<u8> = elements.iter().flat_map(|e| e.raw.clone()).collect();
                 assert_eq!(raw, bytes, "nothing may be lost");
                 let _ = Summary::new(&elements, Some(s.frequency_mhz), Some(s.capability));
+                for element in &elements {
+                    element.details([0xff; 6]);
+                }
             }
         }
     }

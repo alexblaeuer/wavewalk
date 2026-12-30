@@ -5,6 +5,7 @@
 mod antenna;
 mod channel_graph;
 mod columns;
+mod details;
 mod draw;
 mod filter_editor;
 mod palette;

@@ -20,6 +20,7 @@ use crate::{
     antenna::{self, Reports, adapter_label},
     channel_graph::{self, ChannelGraph, Shape},
     columns,
+    details::{self, Details},
     filter_editor::{self, Form},
     palette, row,
     row::{Clock, Context},
@@ -100,6 +101,8 @@ pub struct Window {
     channel_note: gtk::Label,
     channel_graph: ChannelGraph,
     band_buttons: Vec<gtk::ToggleButton>,
+    views: adw::ViewStack,
+    details: Rc<Details>,
 
     active: RefCell<Option<Active>>,
     /// The adapter to go back to after a file.
@@ -289,6 +292,13 @@ impl Window {
             "Channels",
             "network-wireless-symbolic",
         );
+        let details = Details::new();
+        views.add_titled_with_icon(
+            details.widget(),
+            Some("details"),
+            "Details",
+            "view-list-symbolic",
+        );
         let switcher = adw::ViewSwitcher::builder()
             .stack(&views)
             .policy(adw::ViewSwitcherPolicy::Wide)
@@ -352,6 +362,8 @@ impl Window {
         ));
         narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
         narrow.add_setter(&search, "width-chars", Some(&8i32.to_value()));
+        let policy = adw::ViewSwitcherPolicy::Narrow;
+        narrow.add_setter(&switcher, "policy", Some(&policy.to_value()));
         window.add_breakpoint(narrow);
 
         Rc::new(Self {
@@ -380,6 +392,8 @@ impl Window {
             channel_note,
             channel_graph,
             band_buttons,
+            views,
+            details,
             active: RefCell::default(),
             last_adapter: RefCell::default(),
             adapters: RefCell::default(),
@@ -496,6 +510,9 @@ impl Window {
                 }
             });
         }
+
+        let view = self.weakly(|w| w.draw_analysis());
+        self.views.connect_visible_child_notify(move |_| view());
 
         let tick = self.weakly(|w| w.tick());
         let source = glib::timeout_add_local(TICK, move || {
@@ -832,6 +849,7 @@ impl Window {
         self.show_state();
         self.draw_signal();
         self.draw_channels();
+        self.draw_analysis();
     }
 
     fn go_live(self: &Rc<Self>) {
@@ -911,6 +929,7 @@ impl Window {
         self.show_state();
         self.draw_signal();
         self.draw_channels();
+        self.draw_analysis();
     }
 
     // Organizing
@@ -1381,6 +1400,7 @@ impl Window {
         }
         self.draw_signal();
         self.draw_channels();
+        self.draw_analysis();
     }
 
     fn draw_signal(&self) {
@@ -1508,6 +1528,30 @@ impl Window {
             shapes,
             offset_db: self.offset_db(),
         });
+    }
+
+    /// The other views. Only the one that is visible takes any time.
+    fn draw_analysis(&self) {
+        if self.views.visible_child_name().as_deref() == Some("details") {
+            self.draw_details();
+        }
+    }
+
+    fn draw_details(&self) {
+        let selected = self.table.selected().into_iter().next();
+        let network = selected.and_then(|entry| {
+            let active = self.active.borrow();
+            let list = active.as_ref()?.session.list.lock();
+            let network = list.get(entry.row.bssid)?;
+            Some((entry.row, network.elements.clone()))
+        });
+        self.details
+            .show(network.as_ref().map(|(row, elements)| details::Content {
+                name: row.name(),
+                place: format!("{} · {}", row.bssid, row.place()),
+                sender: row.bssid,
+                elements,
+            }));
     }
 
     // Dialogs

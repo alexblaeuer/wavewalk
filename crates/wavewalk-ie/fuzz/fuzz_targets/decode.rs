@@ -11,6 +11,8 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(raw, data, "nothing may be lost");
     for element in &elements {
         element.name();
+        element.details([0xff; 6]);
+        element.hex();
         if let Data::MultipleBssid(group) = &element.data {
             group.bssid([0xff; 6], 255);
         }
