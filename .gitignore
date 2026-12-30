@@ -1,0 +1,5 @@
+/target
+# Scan output and captures may hold real network names. Never commit them.
+*.pcap
+*.pcapng
+/scans/

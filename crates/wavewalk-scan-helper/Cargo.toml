@@ -1,0 +1,15 @@
+[package]
+name = "wavewalk-scan-helper"
+description = "Triggers one Wi-Fi scan. The only part of Wavewalk that may hold cap_net_admin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+futures.workspace = true
+tokio.workspace = true
+wl-nl80211.workspace = true
+
+[lints]
+workspace = true
