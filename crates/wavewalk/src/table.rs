@@ -72,7 +72,7 @@ pub struct Table {
     grouping: Cell<Grouping>,
     access_points: RefCell<AccessPoints>,
     criteria: RefCell<Criteria>,
-    shown: Cell<usize>,
+    shown: RefCell<HashSet<Bssid>>,
     selection: gtk::MultiSelection,
     columns: Vec<Column>,
     /// The program changes the columns, not the user.
@@ -91,6 +91,10 @@ struct Column {
 /// a limited number. Each comes with the color of the rule that marks it.
 type Cells = Rc<RefCell<HashMap<gtk::ColumnViewCell, Mark>>>;
 type Mark = Option<RuleColor>;
+
+/// So many networks come and go at once only through a filter, a search or
+/// another source, hardly in a scan.
+const MANY: usize = 10;
 
 impl Table {
     pub fn new(context: Context) -> Self {
@@ -151,7 +155,7 @@ impl Table {
             grouping: Cell::default(),
             access_points: RefCell::default(),
             criteria: RefCell::default(),
-            shown: Cell::new(0),
+            shown: RefCell::default(),
             selection,
             columns,
             is_arranging_columns: Rc::default(),
@@ -180,7 +184,7 @@ impl Table {
 
     /// Networks that match search and filters.
     pub fn shown(&self) -> usize {
-        self.shown.get()
+        self.shown.borrow().len()
     }
 
     // Content
@@ -295,7 +299,13 @@ impl Table {
                 .filter(|(_, item)| criteria.matches(&item.borrow::<Entry>().row, offset_db));
             matching.map(|(b, item)| (*b, item.clone())).collect()
         };
-        self.shown.set(shown.len());
+        let before = self.shown.replace(shown.keys().copied().collect());
+        // The view follows each change on its own and builds rows in between.
+        // For many changes it is much faster to build them once at the end.
+        let is_detached = before.symmetric_difference(&self.shown.borrow()).count() > MANY;
+        if is_detached {
+            self.view.set_model(None::<&gtk::MultiSelection>);
+        }
 
         let found = {
             let entries: Vec<_> = shown.values().map(|i| i.borrow::<Entry>()).collect();
@@ -331,6 +341,9 @@ impl Table {
             if bssid.is_some_and(|e| missing.contains(&e.row.bssid)) {
                 self.selection.select_item(position, false);
             }
+        }
+        if is_detached {
+            self.view.set_model(Some(&self.selection));
         }
     }
 
@@ -887,6 +900,11 @@ fn render(
                 palette::mark(parts.tag.upcast_ref(), Some(rule.color));
                 if parts.tag.text() != rule.name {
                     parts.tag.set_text(&rule.name);
+                    // Without this, a narrow column shows nothing but "…".
+                    let length = rule.name.chars().count().min(8);
+                    parts
+                        .tag
+                        .set_width_chars(i32::try_from(length).unwrap_or(8));
                 }
             }
             parts.connected.set_visible(row.associated);
