@@ -7,7 +7,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
 | 1 | Scan proof | R1 (part) | Yes | Done, approved 2026-12-30 |
-| 2 | Decoder | R8 (decoding) | No | In progress |
+| 2 | Decoder | R8 (decoding) | No | Finished, waiting for approval |
 | 3 | Model and capture files | R10 | No | Not started |
 | 4 | Main window | R1, R2, R3, R12 | Final test | Not started |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Not started |
@@ -47,7 +47,7 @@ Goal: find out whether live scanning works as designed before anything is built 
 - [x] Derived values: channel width, center frequency, generation, streams, maximum data rate
 - [x] Unknown elements kept as raw bytes
 - [x] Unit tests per element, with valid, truncated and malformed input
-- [ ] Fuzz target (`cargo-fuzz` needs a nightly toolchain, for this step only)
+- [x] Fuzz target (`cargo-fuzz` needs a nightly toolchain, for this step only)
 
 **Done when**
 - Decoded values match Wireshark on the sample captures.
@@ -149,6 +149,7 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | Fuzzing the decoder for 10 minutes (4 processes, 5.0 million inputs) found no panic, hang or lost byte |
 | 2026-12-30 | Decoder check: `tools/compare-wireshark.py` compares with Wireshark 4.2.2. No difference in 12 invented networks (523 fields) and in three live scans (10 to 15 networks). Live data covered Wi-Fi 4 to 6 only; Wi-Fi 6E, Wi-Fi 7, 802.1X, OWE, WEP and hidden names were checked with invented data only |
 | 2026-12-30 | Test networks are kept as commented hex in `crates/wavewalk-ie/samples/beacons.txt`, not as a capture |
 | 2026-12-30 | Security label: WPA3-Enterprise means 802.1X with SHA-256 and protected management frames. WPA3 offered only in a Wi-Fi Alliance "RSN override" element counts as WPA2/WPA3 |
