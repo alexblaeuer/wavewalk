@@ -2,13 +2,13 @@
 
 Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
 
-**Current milestone: 2**
+**Current milestone: 3**
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
 | 1 | Scan proof | R1 (part) | Yes | Done, approved 2026-12-30 |
-| 2 | Decoder | R8 (decoding) | No | Finished, waiting for approval |
-| 3 | Model and capture files | R10 | No | Not started |
+| 2 | Decoder | R8 (decoding) | No | Done, approved 2026-12-30 |
+| 3 | Model and capture files | R10 | No | Finished, waiting for approval |
 | 4 | Main window | R1, R2, R3, R12 | Final test | Not started |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Not started |
 | 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Not started |
@@ -55,15 +55,15 @@ Goal: find out whether live scanning works as designed before anything is built 
 
 ## Milestone 3: Model and capture files (`wavewalk-core`, `wavewalk-source`)
 
-- [ ] Network model with raw bytes, decoded values and `Option` for everything that may be missing
-- [ ] Merge by BSSID, signal history with a size limit, stale and removed states
-- [ ] Vendor lookup from bundled IEEE data, and a script to refresh it
-- [ ] PCAP and PCAPNG reader for link types 105 and 127
-- [ ] Radiotap parsing: frequency, signal, noise
-- [ ] Use frame timestamps, not the current time, for history from files
-- [ ] Skip damaged packets, and count them
-- [ ] Mock source with 300 changing networks
-- [ ] Generated or anonymized sample captures
+- [x] Network model with raw bytes, decoded values and `Option` for everything that may be missing
+- [x] Merge by BSSID, signal history with a size limit, stale and removed states
+- [x] Vendor lookup from bundled IEEE data, and a script to refresh it
+- [x] PCAP and PCAPNG reader for link types 105 and 127
+- [x] Radiotap parsing: frequency, signal, noise
+- [x] Use frame timestamps, not the current time, for history from files
+- [x] Skip damaged packets, and count them
+- [x] Mock source with 300 changing networks
+- [x] Generated or anonymized sample captures
 
 **Done when**
 - A sample capture gives the expected network list in an automated test.
@@ -118,7 +118,7 @@ Goal: find out whether live scanning works as designed before anything is built 
 - [ ] Trademark check for "Wavewalk", before anything is published (owner; see findings)
 - [ ] Final application ID, based on an account or domain the owner controls (owner decides)
 - [ ] Install the icons from `design/` in the right sizes and places
-- [ ] License shown in the About window, README, AppStream metadata and `.deb`; licenses of all dependencies checked
+- [ ] License shown in the About window, README, AppStream metadata and `.deb`; licenses of all dependencies and of the IEEE vendor list checked
 - [ ] Desktop entry and AppStream metadata
 - [ ] `.deb` package
 - [ ] README: installation, permissions, known limits, privacy
@@ -149,6 +149,14 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | Capture reader: tested with generated files only, not with a real monitor mode capture. `tools/make-captures.py` writes the samples. Fuzzing for 75 s found no panic. A 99 MB file took 3.8 s and 34 MB of memory |
+| 2026-12-30 | Files are delivered in parts, one per `refresh`, until `EndOfData`. Data from the mock source has its own kind, so that it can be marked |
+| 2026-12-30 | Beacons and probe responses that a capture cut short count as damaged, because their elements would be incomplete. Pcap files cannot be read past a broken record; the interface should then say that the file is incomplete |
+| 2026-12-30 | The channel that an access point states is preferred to the one the radio was tuned to, because radios also hear neighboring channels |
+| 2026-12-30 | A hidden network whose name was told in a probe response shows that name and stays marked as hidden |
+| 2026-12-30 | Defaults: stale after 30 s, removed after 5 min, 4096 signal values per network live and 36,000 from files. The oldest are dropped |
+| 2026-12-30 | Vendor list: 54,275 address blocks from IEEE (`tools/update-vendors.py`), 1.7 MB in the program. Blocks registered as "Private" are left out. The terms for redistributing the list should be checked in milestone 7 |
+| 2026-12-30 | The shared types moved to `wavewalk-core`, so that it does not depend on `wavewalk-source` |
 | 2026-12-30 | Fuzzing the decoder for 10 minutes (4 processes, 5.0 million inputs) found no panic, hang or lost byte |
 | 2026-12-30 | Decoder check: `tools/compare-wireshark.py` compares with Wireshark 4.2.2. No difference in 12 invented networks (523 fields) and in three live scans (10 to 15 networks). Live data covered Wi-Fi 4 to 6 only; Wi-Fi 6E, Wi-Fi 7, 802.1X, OWE, WEP and hidden names were checked with invented data only |
 | 2026-12-30 | Test networks are kept as commented hex in `crates/wavewalk-ie/samples/beacons.txt`, not as a capture |

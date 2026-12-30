@@ -8,13 +8,13 @@ license.workspace = true
 
 [dependencies]
 futures.workspace = true
+pcap-file.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+wavewalk-core.workspace = true
+wavewalk-ie.workspace = true
 wl-nl80211.workspace = true
 zbus.workspace = true
-
-[dev-dependencies]
-wavewalk-ie.workspace = true
 
 [lints]
 workspace = true

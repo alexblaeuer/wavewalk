@@ -1,0 +1,13 @@
+[package]
+name = "wavewalk-core"
+description = "The network model of Wavewalk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+wavewalk-ie.workspace = true
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["crates/wavewalk-ie/fuzz"]
+exclude = ["crates/wavewalk-ie/fuzz", "crates/wavewalk-source/fuzz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,8 +11,10 @@ license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 futures = "0.3"
+pcap-file = "3.0.0"
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "time"] }
+wavewalk-core = { path = "crates/wavewalk-core" }
 wavewalk-ie = { path = "crates/wavewalk-ie" }
 wl-nl80211 = "0.9.0"
 zbus = { version = "6.11.0", default-features = false, features = ["tokio", "proxy"] }

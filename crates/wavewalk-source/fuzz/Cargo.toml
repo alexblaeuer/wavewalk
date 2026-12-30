@@ -1,0 +1,27 @@
+# Run with a nightly toolchain, from crates/wavewalk-source:
+#   cargo +nightly fuzz run capture -- -max_total_time=60
+
+[package]
+name = "wavewalk-source-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+wavewalk-core = { path = "../../wavewalk-core" }
+wavewalk-source = { path = ".." }
+
+[[bin]]
+name = "capture"
+path = "fuzz_targets/capture.rs"
+test = false
+doc = false
+bench = false
+
+# Not part of the main workspace: it needs a nightly toolchain.
+[workspace]

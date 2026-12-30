@@ -169,9 +169,11 @@ pub struct Summary {
 impl Summary {
     /// `primary_mhz` is where the network was heard. `capability` is the
     /// capability field of the beacon, which is not an element.
-    pub fn new(elements: &[Element], primary_mhz: u32, capability: Option<u16>) -> Self {
-        let band = Band::from_frequency(primary_mhz);
-        let channel = band.and_then(|band| channel(elements, band, primary_mhz));
+    pub fn new(elements: &[Element], primary_mhz: Option<u32>, capability: Option<u16>) -> Self {
+        let band = primary_mhz.and_then(Band::from_frequency);
+        let channel = band
+            .zip(primary_mhz)
+            .and_then(|(band, mhz)| channel(elements, band, mhz));
         let generation = band.and_then(|band| generation(elements, band));
         let modes = channel.map_or(Vec::new(), |c| modes(elements, c.width.mhz()));
         Self {
@@ -199,6 +201,41 @@ impl Summary {
                 .iter()
                 .any(|e| matches!(e.data, Data::MobilityDomain(_))),
         }
+    }
+}
+
+/// The frequency of the primary channel. Radios also hear neighboring
+/// channels, so what the elements say is better than `heard_mhz`, the one the
+/// radio was tuned to. If that is missing, the band is concluded from the
+/// channel number.
+pub fn primary_frequency(elements: &[Element], heard_mhz: Option<u32>) -> Option<u32> {
+    let six_ghz = find(elements, |d| match d {
+        Data::HeOperation(op) => op.six_ghz.as_ref().map(|six| six.primary_channel),
+        _ => None,
+    });
+    let older = find(elements, |d| match d {
+        Data::DsParameter { channel } => Some(*channel),
+        _ => None,
+    })
+    .or_else(|| {
+        find(elements, |d| match d {
+            Data::HtOperation(op) => Some(op.primary_channel),
+            _ => None,
+        })
+    });
+    let stated = |band| {
+        match band {
+            Band::Ghz2 => older.filter(|c| (1..=14).contains(c)),
+            Band::Ghz5 => older.filter(|c| (36..=177).contains(c)),
+            Band::Ghz6 => six_ghz.filter(|c| (1..=233).contains(c)),
+        }
+        .map(|channel| band.frequency(channel))
+    };
+    match heard_mhz {
+        Some(mhz) => Band::from_frequency(mhz).and_then(stated).or(heard_mhz),
+        None => [Band::Ghz6, Band::Ghz2, Band::Ghz5]
+            .into_iter()
+            .find_map(stated),
     }
 }
 

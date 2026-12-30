@@ -6,7 +6,7 @@
 
 mod samples;
 
-use wavewalk_ie::{Data, Summary, channel_number, decode};
+use wavewalk_ie::{Data, Summary, channel_number, decode, primary_frequency};
 
 fn describe(summary: &Summary) -> String {
     let channel = summary.channel.expect("a channel");
@@ -51,7 +51,7 @@ fn summaries() {
             );
             describe(&Summary::new(
                 &elements,
-                s.frequency_mhz,
+                Some(s.frequency_mhz),
                 Some(s.capability),
             ))
         })
@@ -79,18 +79,18 @@ fn channel_that_contradicts_the_frequency_is_not_used() {
     let samples = samples::read(include_str!("../samples/beacons.txt"));
     let home = samples.iter().find(|s| s.name.contains("160")).unwrap();
     // Heard on channel 149, but the elements describe 36 to 64.
-    let summary = Summary::new(&decode(&home.elements), 5745, None);
+    let summary = Summary::new(&decode(&home.elements), Some(5745), None);
     assert_eq!(
         summary.channel.map(|c| c.width.to_string()).as_deref(),
         Some("40 MHz")
     );
-    let summary = Summary::new(&decode(&home.elements), 60480, None);
+    let summary = Summary::new(&decode(&home.elements), Some(60480), None);
     assert_eq!((summary.channel, summary.generation), (None, None));
 }
 
 #[test]
 fn nothing_known_stays_unknown() {
-    let summary = Summary::new(&[], 6135, None);
+    let summary = Summary::new(&[], Some(6135), None);
     assert_eq!(summary.channel, None);
     assert_eq!(summary.max_rate_mbps, None);
     assert_eq!(summary.streams, None);
@@ -103,14 +103,14 @@ fn damaged_samples_do_not_panic() {
     // A small stand-in for the fuzzer, which needs a nightly toolchain.
     for s in samples::read(include_str!("../samples/beacons.txt")) {
         for i in 0..s.elements.len() {
-            let _ = Summary::new(&decode(&s.elements[..i]), s.frequency_mhz, None);
+            let _ = Summary::new(&decode(&s.elements[..i]), Some(s.frequency_mhz), None);
             for value in [0x00, 0x7f, 0xff] {
                 let mut bytes = s.elements.clone();
                 bytes[i] = value;
                 let elements = decode(&bytes);
                 let raw: Vec<u8> = elements.iter().flat_map(|e| e.raw.clone()).collect();
                 assert_eq!(raw, bytes, "nothing may be lost");
-                let _ = Summary::new(&elements, s.frequency_mhz, Some(s.capability));
+                let _ = Summary::new(&elements, Some(s.frequency_mhz), Some(s.capability));
             }
         }
     }
@@ -130,4 +130,21 @@ fn channel_numbers() {
     ] {
         assert_eq!(channel_number(mhz), number, "{mhz}");
     }
+}
+
+#[test]
+fn frequency_from_the_elements() {
+    for s in samples::read(include_str!("../samples/beacons.txt")) {
+        let elements = decode(&s.elements);
+        let truth = Some(s.frequency_mhz);
+        assert_eq!(primary_frequency(&elements, None), truth, "{}", s.name);
+        // Heard while tuned to the next channel.
+        let next = Some(s.frequency_mhz + 5);
+        assert_eq!(primary_frequency(&elements, next), truth, "{}", s.name);
+    }
+    assert_eq!(primary_frequency(&[], None), None);
+    assert_eq!(primary_frequency(&[], Some(5180)), Some(5180));
+    // A channel number that makes no sense on the band.
+    let wrong = decode(&[3, 1, 200]);
+    assert_eq!(primary_frequency(&wrong, Some(2412)), Some(2412));
 }

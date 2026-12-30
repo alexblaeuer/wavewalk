@@ -16,9 +16,10 @@ use wl_nl80211::{
     packet_core::NetlinkPayload, packet_generic::GenlMessage,
 };
 
+use wavewalk_core::{Bssid, ChannelSurvey, ElementsFrom, Observation, Signal, Snapshot};
+
 use crate::{
-    ChannelSurvey, Observation, Refresh, ScanSource, Signal, Snapshot, SourceError, SourceKind,
-    network_manager::NetworkManager, rfkill,
+    Refresh, ScanSource, SourceError, SourceKind, network_manager::NetworkManager, rfkill,
 };
 
 /// `NL80211_BSS_STATUS_ASSOCIATED`
@@ -185,7 +186,7 @@ impl ScanSource for Nl80211Source {
             let mut observations = Vec::new();
             for attribute in messages.into_iter().flat_map(|m| m.attributes) {
                 if let Nl80211Attr::Bss(info) = attribute {
-                    match observation(info) {
+                    match observation(info, taken_at) {
                         Some(observation) => observations.push(observation),
                         None => skipped += 1,
                     }
@@ -331,27 +332,29 @@ fn scan_event(message: &Nl80211Message, index: u32) -> Option<ScanEvent> {
 }
 
 /// `None` if the entry lacks what identifies a network.
-fn observation(info: Vec<Nl80211BssInfo>) -> Option<Observation> {
-    let (mut bssid, mut frequency) = (None, None);
+fn observation(info: Vec<Nl80211BssInfo>, taken_at: SystemTime) -> Option<Observation> {
+    let mut bssid = None;
     let mut result = Observation {
-        bssid: [0; 6],
-        frequency_mhz: 0,
+        bssid: Bssid([0; 6]),
+        frequency_mhz: None,
         signal: None,
-        age: None,
+        noise_dbm: None,
+        seen_at: None,
         associated: false,
         beacon_interval_tu: None,
         capability: None,
         elements: Vec::new(),
+        elements_from: ElementsFrom::Unknown,
         beacon_elements: None,
     };
     for item in info {
         match item {
             Nl80211BssInfo::Bssid(value) => bssid = Some(value),
-            Nl80211BssInfo::Frequency(value) => frequency = Some(value),
+            Nl80211BssInfo::Frequency(value) => result.frequency_mhz = Some(value),
             Nl80211BssInfo::SignalMbm(value) => result.signal = Some(Signal::Mbm(value)),
             Nl80211BssInfo::SignalUnspec(value) => result.signal = Some(Signal::Unitless(value)),
             Nl80211BssInfo::SeenMsAgo(value) => {
-                result.age = Some(Duration::from_millis(value.into()));
+                result.seen_at = taken_at.checked_sub(Duration::from_millis(value.into()));
             }
             Nl80211BssInfo::Status(value) => result.associated = value == STATUS_ASSOCIATED,
             Nl80211BssInfo::BeaconInterval(value) => result.beacon_interval_tu = Some(value),
@@ -363,8 +366,8 @@ fn observation(info: Vec<Nl80211BssInfo>) -> Option<Observation> {
             _ => {}
         }
     }
-    result.bssid = bssid?;
-    result.frequency_mhz = frequency?;
+    result.bssid = Bssid(bssid?);
+    result.frequency_mhz?;
     Some(result)
 }
 
@@ -396,39 +399,57 @@ mod tests {
 
     #[test]
     fn full_entry() {
-        let seen = observation(vec![
-            Nl80211BssInfo::Bssid(BSSID),
-            Nl80211BssInfo::Frequency(5180),
-            Nl80211BssInfo::SignalMbm(-6500),
-            Nl80211BssInfo::SeenMsAgo(1500),
-            Nl80211BssInfo::Status(STATUS_ASSOCIATED),
-            Nl80211BssInfo::RawInformationElements(b"\x00\x04Home".to_vec()),
-        ])
+        let seen = observation(
+            vec![
+                Nl80211BssInfo::Bssid(BSSID),
+                Nl80211BssInfo::Frequency(5180),
+                Nl80211BssInfo::SignalMbm(-6500),
+                Nl80211BssInfo::SeenMsAgo(1500),
+                Nl80211BssInfo::Status(STATUS_ASSOCIATED),
+                Nl80211BssInfo::RawInformationElements(b"\x00\x04Home".to_vec()),
+            ],
+            SystemTime::UNIX_EPOCH + Duration::from_secs(9),
+        )
         .unwrap();
-        assert_eq!(seen.bssid, BSSID);
-        assert_eq!(seen.frequency_mhz, 5180);
+        assert_eq!(seen.bssid, Bssid(BSSID));
+        assert_eq!(seen.frequency_mhz, Some(5180));
         assert_eq!(seen.signal, Some(Signal::Mbm(-6500)));
-        assert_eq!(seen.age, Some(Duration::from_millis(1500)));
+        assert_eq!(
+            seen.seen_at,
+            Some(SystemTime::UNIX_EPOCH + Duration::from_millis(7500))
+        );
         assert!(seen.associated);
         assert_eq!(seen.elements, b"\x00\x04Home");
     }
 
     #[test]
     fn missing_values_stay_missing() {
-        let seen = observation(vec![
-            Nl80211BssInfo::Bssid(BSSID),
-            Nl80211BssInfo::Frequency(2412),
-        ])
+        let seen = observation(
+            vec![
+                Nl80211BssInfo::Bssid(BSSID),
+                Nl80211BssInfo::Frequency(2412),
+            ],
+            SystemTime::now(),
+        )
         .unwrap();
-        assert_eq!((seen.signal, seen.age, seen.capability), (None, None, None));
+        assert_eq!(
+            (seen.signal, seen.seen_at, seen.capability),
+            (None, None, None)
+        );
         assert!(!seen.associated);
         assert!(seen.elements.is_empty());
     }
 
     #[test]
     fn entry_without_identity_is_rejected() {
-        assert_eq!(observation(vec![Nl80211BssInfo::Bssid(BSSID)]), None);
-        assert_eq!(observation(vec![Nl80211BssInfo::Frequency(2412)]), None);
+        assert_eq!(
+            observation(vec![Nl80211BssInfo::Bssid(BSSID)], SystemTime::now()),
+            None
+        );
+        assert_eq!(
+            observation(vec![Nl80211BssInfo::Frequency(2412)], SystemTime::now()),
+            None
+        );
     }
 
     #[test]

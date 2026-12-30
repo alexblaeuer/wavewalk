@@ -3,7 +3,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use wavewalk_ie::{Data, Summary, decode};
+use wavewalk_ie::{Data, Summary, decode, primary_frequency};
 
 fuzz_target!(|data: &[u8]| {
     let elements = decode(data);
@@ -15,7 +15,8 @@ fuzz_target!(|data: &[u8]| {
             group.bssid([0xff; 6], 255);
         }
     }
-    for frequency in [0, 2412, 5180, 6135, u32::MAX] {
+    for frequency in [None, Some(0), Some(2412), Some(5180), Some(6135), Some(u32::MAX)] {
+        primary_frequency(&elements, frequency);
         let summary = Summary::new(&elements, frequency, Some(0x0011));
         let _ = format!("{} {:?}", summary.security, summary);
         if let Some(ssid) = summary.ssid {

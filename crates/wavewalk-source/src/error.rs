@@ -38,4 +38,15 @@ pub enum SourceError {
 
     #[error("Could not talk to the Linux Wi-Fi interface (nl80211): {0}")]
     Netlink(String),
+
+    #[error("Could not read the file: {0}")]
+    File(String),
+
+    #[error("This is not a PCAP or PCAPNG capture file.")]
+    NotACapture,
+
+    #[error(
+        "The capture holds no 802.11 packets (link type {0}). Record it in monitor mode, so that it has link type 105 or 127."
+    )]
+    NoWifiPackets(u32),
 }

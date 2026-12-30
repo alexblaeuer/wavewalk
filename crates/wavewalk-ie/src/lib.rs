@@ -31,5 +31,5 @@ pub use security::{
     Suite,
 };
 pub use ssid::Ssid;
-pub use summary::{Band, Channel, Generation, Summary, Width, channel_number};
+pub use summary::{Band, Channel, Generation, Summary, Width, channel_number, primary_frequency};
 pub use wps::Wps;
