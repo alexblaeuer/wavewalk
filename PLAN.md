@@ -129,6 +129,16 @@ Goal: find out whether live scanning works as designed before anything is built 
 **Done when**
 - It installs, runs and uninstalls cleanly on a fresh Ubuntu 24.04.
 
+## Ideas for development
+
+Possible later, not part of any milestone. Ask the owner before starting one.
+
+- **Simulated access points:** the kernel module `mac80211_hwsim` creates virtual Wi-Fi adapters, and `hostapd` runs
+  access points on them. This would test the path from the kernel through NetworkManager to the window without real
+  hardware: hidden networks, WPA3, OWE, 802.1X, vendor elements such as AP names, adapters that appear and disappear,
+  and possibly 6 GHz and Wi-Fi 7. Use a virtual machine, so that the Wi-Fi of the ThinkPad is not affected. Needs
+  `sudo` and the package `hostapd`. It does not replace tests on real hardware.
+
 ## Decisions and findings
 
 Already known:
@@ -150,7 +160,7 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
-| 2026-12-30 | The owner added AP names to R8 and milestone 6. There is no standard element for them. Wireshark 4.2.2 has AP name fields for Aruba, Extreme, Aerohive, Mist, Ruckus, Alcatel, Fortinet and Arista. Cisco (element 133) is from memory: check it before building. No such access point was seen in range, so expect tests with invented data only |
+| 2026-12-30 | The owner added AP names to R8 and milestone 6. There is no standard element for them. Wireshark 4.2.2 has AP name fields for Aruba, Extreme, Aerohive, Mist, Ruckus, Alcatel, Fortinet and Arista, and `wlan.cisco.ccx1.name` for Cisco, so all nine can be compared with it. No such access point was seen in range, so expect tests with invented data only |
 | 2026-12-30 | Milestone 5 was tested with invented networks in a virtual display. On the ThinkPad's adapter there was only one short live run with an export (10 networks). Antenna profiles after a restart are covered by automated tests only |
 | 2026-12-30 | Layout choices approved by the owner: filters are one list with "all" or "any" (the file also allows groups of conditions); a coloring rule tints the cells it uses and adds its name beside the network name; column changes are stored in the current layout at once |
 | 2026-12-30 | Settings are in `$XDG_CONFIG_HOME/wavewalk/settings.toml`. Each change reads the file again first, so that two windows do not undo each other. If something cannot be read, or the file is from a newer version, it is copied to `settings-damaged-N.toml`, the rest is used, and a dialog says so |
