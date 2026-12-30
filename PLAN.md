@@ -2,14 +2,14 @@
 
 Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
 
-**Current milestone: 4**
+**Current milestone: 5** (do not start before the owner says so)
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
 | 1 | Scan proof | R1 (part) | Yes | Done, approved 2026-12-30 |
 | 2 | Decoder | R8 (decoding) | No | Done, approved 2026-12-30 |
 | 3 | Model and capture files | R10 | No | Done, approved 2026-12-30 |
-| 4 | Main window | R1, R2, R3, R12 | Final test | One-hour test running |
+| 4 | Main window | R1, R2, R3, R12 | Final test | Done, approved 2026-12-30 |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Not started |
 | 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Not started |
 | 7 | Packaging | General requirements | Final test | Not started |
@@ -149,6 +149,7 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | The owner approved milestone 4 while the one-hour live test was still running. After 14 minutes: no crash, memory steady at 144 MB. The final result is to be added here |
 | 2026-12-30 | Antenna layout approved by the owner: one dialog "Adapter and Antenna" with adapter facts and profiles. Profiles are kept in memory only until the settings file of milestone 5 |
 | 2026-12-30 | Until their milestones, the lower panel has only Signal and Channels, and the sidebar only counts per band. The remaining views, grouping and quick filters are not shown as empty places |
 | 2026-12-30 | After a failed scan, networks become stale but none is removed, so that a long failure cannot empty the table |
@@ -158,7 +159,7 @@ To fill in during milestone 1:
 | 2026-12-30 | Adapters are looked for every 2 s. Unplugging was only simulated, by blocking netlink for the program. Test it with a real USB adapter |
 | 2026-12-30 | `wavewalk --mock 300` shows invented networks. With them, in a virtual display without graphics acceleration, each scan blocks the interface for 20 to 30 ms and drawing for about 40 ms. The first filling takes about 0.5 s. At 20 scans per second and a short history, memory did not grow |
 | 2026-12-30 | A 96 MB capture file opened within 3 s, with no pause above 0.13 s |
-| 2026-12-30 | Milestones 1 to 3 are on the local branch `milestone-1`, not merged into `main` and not pushed. The ThinkPad has GTK 4.14.5 and libadwaita 1.5.0 with their development files |
+| 2026-12-30 | Milestones 1 to 4 are merged into the local `main`, not pushed. The ThinkPad has GTK 4.14.5 and libadwaita 1.5.0 with their development files |
 | 2026-12-30 | Capture reader: tested with generated files only, not with a real monitor mode capture. `tools/make-captures.py` writes the samples. Fuzzing for 75 s found no panic. A 99 MB file took 3.8 s and 34 MB of memory |
 | 2026-12-30 | Files are delivered in parts, one per `refresh`, until `EndOfData`. Data from the mock source has its own kind, so that it can be marked |
 | 2026-12-30 | Beacons and probe responses that a capture cut short count as damaged, because their elements would be incomplete. Pcap files cannot be read past a broken record; the interface should then say that the file is incomplete |
