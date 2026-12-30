@@ -34,7 +34,7 @@ built yet, but the design should not block them.
   maximum data rate, last seen.
 - Maximum data rate is the highest rate the access point advertises (width, streams, modulation). Label it as
   theoretical, not as expected speed.
-- Sort by any column. Free-text search over name, BSSID and vendor.
+- Sort by any column. Free-text search over name, BSSID, vendor and AP name (R8).
 - Hidden networks are shown as hidden, not as an empty name.
 - Selecting a row drives the graphs and the details panel.
 
@@ -78,6 +78,10 @@ Each insight has a severity, the evidence behind it, and a recommendation. Rules
 - Decode in release 1: SSID, supported rates, DS parameter, TIM, country, BSS load, RSN, WPA, HT, VHT, HE, HE 6 GHz,
   EHT including basic Multi-Link data, RSN extension, mobility domain (802.11r), RM capabilities (802.11k),
   extended capabilities (including the 802.11v BSS transition bit), reduced neighbor report, multiple BSSID and WPS.
+- Decode the access point name (AP name) that some business access points broadcast in vendor-specific elements:
+  Aruba, Extreme, Aerohive, Mist, Ruckus, Alcatel, Fortinet, Arista and Cisco. Offer it as an optional column "AP Name"
+  that search, filters and CSV export can use. Show "not reported" when there is none. Keep it separate from the WPS
+  device name.
 - Unknown or malformed elements are shown as raw hex, never dropped, and never cause a crash.
 
 **R9. Channel utilization**

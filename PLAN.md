@@ -102,6 +102,7 @@ Goal: find out whether live scanning works as designed before anything is built 
 ## Milestone 6: Analysis
 
 - [ ] Details panel: element tree with decoded fields and raw hex (R8)
+- [ ] AP name from vendor elements: decoder with tests for valid, truncated and malformed input, column "AP Name", search, filters, CSV export (R8)
 - [ ] Utilization: reported, measured and beacon overhead, each with its source (R9)
 - [ ] Insight rules with severity, evidence and recommendation (R7)
 - [ ] Channel table and quietest-channel suggestion, with reasons (R13)
@@ -149,6 +150,7 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-30 | The owner added AP names to R8 and milestone 6. There is no standard element for them. Wireshark 4.2.2 has AP name fields for Aruba, Extreme, Aerohive, Mist, Ruckus, Alcatel, Fortinet and Arista. Cisco (element 133) is from memory: check it before building. No such access point was seen in range, so expect tests with invented data only |
 | 2026-12-30 | Milestone 5 was tested with invented networks in a virtual display. On the ThinkPad's adapter there was only one short live run with an export (10 networks). Antenna profiles after a restart are covered by automated tests only |
 | 2026-12-30 | Layout choices approved by the owner: filters are one list with "all" or "any" (the file also allows groups of conditions); a coloring rule tints the cells it uses and adds its name beside the network name; column changes are stored in the current layout at once |
 | 2026-12-30 | Settings are in `$XDG_CONFIG_HOME/wavewalk/settings.toml`. Each change reads the file again first, so that two windows do not undo each other. If something cannot be read, or the file is from a newer version, it is copied to `settings-damaged-N.toml`, the rest is used, and a dialog says so |
