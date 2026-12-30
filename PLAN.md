@@ -97,7 +97,7 @@ Goal: find out whether live scanning works as designed before anything is built 
 
 **Done when**
 - Filters, rules and layouts survive a restart.
-- Exported files open correctly in LibreOffice, including names with commas, quotes, emoji and leading `=`.
+- Exported files open correctly in OnlyOffice, including names with commas, quotes, emoji and leading `=`.
 
 ## Milestone 6: Analysis
 
