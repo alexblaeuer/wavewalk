@@ -181,6 +181,8 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-31 | GitHub Actions, asked for by the owner outside the milestones (issue #1): `ci.yml` checks pull requests and `main`, `release.yml` builds the package and drafts a release for a tag. Modeled on Ropewalk. Added to it: a check with the oldest Rust version in `Cargo.toml`, and the release stops if the license notice of the Rust library is missing |
+| 2026-12-31 | The GTK test skips itself without a display and then counts as passed. With the variable `CI` set, as on GitHub, it now fails instead. `tools/smoke.sh` starts the app with invented networks on a virtual display; it says nothing about real Wi-Fi hardware |
 | 2026-12-31 | Application ID `io.github.alexblaeuer.Wavewalk` and the maintainer address in the package chosen by the owner. The code has the ID once; the files in `data/` are named after it, and a test checks that they agree |
 | 2026-12-31 | The package is built by `tools/build-deb.sh` with `dpkg-deb` and `dpkg-shlibdeps`. No debhelper and no `cargo-deb` needed. The same source gives the same file |
 | 2026-12-31 | Package tested in a clean Ubuntu 24.04 container, in a virtual display and as a normal user: installs, opens with invented networks, without an adapter and with a capture file, and is removed without leftovers. A container is not a full desktop: the entry in the app grid and the icon in the dock are still to be seen on a real one |

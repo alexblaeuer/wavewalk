@@ -1082,6 +1082,8 @@ mod tests {
     #[test]
     fn organizes_networks() {
         if gtk::init().is_err() {
+            // GitHub Actions sets CI. A skipped test would look like a passed one there.
+            assert!(std::env::var_os("CI").is_none(), "no display");
             eprintln!("skipped: no display");
             return;
         }
