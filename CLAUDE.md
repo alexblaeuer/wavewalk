@@ -43,6 +43,35 @@ sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev iw
 Ask the owner before running anything with `sudo`, loading kernel modules, or changing network settings.
 Never disconnect the Wi-Fi or switch it to monitor mode: this session may depend on it.
 
+## Issues and pull requests on GitHub
+
+These rules apply to every issue and pull request you open, without being asked. Look for an existing issue first and extend it instead of opening a second one. Write them in US English.
+
+Pull requests: always assigned to the owner, with `gh pr create --assignee alexblaeuer`. Write `Closes #n` for the issue they solve.
+
+Issues always have all of these:
+
+| | Value |
+|---|---|
+| Assignee | `alexblaeuer` |
+| Type | `Bug` (something works wrongly), `Feature` (new or changed behavior) or `Task` (other work) |
+| Priority | `Urgent` (data loss, security, app unusable), `High` (blocks daily work), `Medium` (noticeable improvement) or `Low` (nice to have) |
+| Effort | `Low` (a few places), `Medium` (several parts or open questions) or `High` (redesign or many parts) |
+| Status | `Todo`. GitHub sets it when the issue is assigned |
+
+Choose type, priority and effort yourself and say in your answer what you chose. The text starts with "Problem" and ends with a "Done when" checklist. In between, use "Current behavior", "Wanted behavior", "Details" and "To decide" where they help.
+
+```bash
+gh issue create --assignee alexblaeuer --type Feature --title "..." --body-file FILE
+# Priority is field 51999474, Effort is field 51999477
+echo '{"issue_field_values":[{"field_id":51999474,"value":"Medium"},{"field_id":51999477,"value":"Low"}]}' |
+  gh api -X POST repos/alexblaeuer/wavewalk/issues/N/issue-field-values --input - --silent
+# Always check the result
+gh api repos/alexblaeuer/wavewalk/issues/N --jq '{assignees: [.assignees[].login], type: .type.name, status: .status.name, fields: [.issue_field_values[] | {(.issue_field_name): .single_select_option.name}] | add}'
+```
+
+If something is missing or the status is not `Todo`, fix it or tell the owner.
+
 ## Architecture
 
 | Crate | Contains | Must not contain |

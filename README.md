@@ -100,6 +100,14 @@ cargo test --workspace
 
 Never commit scan output or captures with real networks.
 
+`tools/smoke.sh` starts the built app on a virtual display with invented networks. It needs `xvfb`, `x11-utils` and
+`dbus`. GitHub Actions runs all of this, and `cargo audit`, on pull requests and on `main`.
+
+**Release:** set the version in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, add the version to
+`data/io.github.alexblaeuer.Wavewalk.metainfo.xml`, and push a tag such as `v0.1.0`. GitHub Actions then runs the
+checks, builds the package and drafts a release for you to publish. A tag with a hyphen, such as `v0.2.0-rc1`, becomes a
+pre-release.
+
 ## Made with AI
 
 The code, tests and documentation of Wavewalk were written by Claude, an AI model from Anthropic, in Claude Code. The
