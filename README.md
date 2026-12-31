@@ -100,6 +100,12 @@ cargo test --workspace
 
 Never commit scan output or captures with real networks.
 
+## Made with AI
+
+The code, tests and documentation of Wavewalk were written by Claude, an AI model from Anthropic, in Claude Code. The
+maintainer decided the scope and features, and tries the app out. Commits written this way have a
+`Co-Authored-By: Claude` line, and [CLAUDE.md](CLAUDE.md) has the instructions the AI works with.
+
 ## License
 
 Copyright © 2026 Alex Bläuer. GPL-3.0-or-later, see [LICENSE](LICENSE).
