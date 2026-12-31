@@ -2,7 +2,7 @@
 
 Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
 
-**Current milestone: 7** (waiting for the owner's test and approval)
+**Current milestone: none** (all milestones of release 1 are approved)
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 | 4 | Main window | R1, R2, R3, R12 | Final test | Done, approved 2026-12-30 |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Done, approved 2026-12-30 |
 | 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Done, approved 2026-12-31 |
-| 7 | Packaging | General requirements | Final test | Built, waiting for the owner |
+| 7 | Packaging | General requirements | Final test | Done, approved 2026-12-31 |
 
 Each milestone ends with a stop for the owner's test and approval.
 
@@ -189,7 +189,7 @@ To fill in during milestone 1:
 | 2026-12-31 | The AppStream file itself is under CC0-1.0, because software centers want to merge such files freely. It names GPL-3.0-or-later as the license of the program. Its pictures load only after `data/screenshots/` is on GitHub |
 | 2026-12-31 | Keyboard: Tab stopped at every row of the table, and columns could be sorted with the mouse only, because GTK 4.14 does not let the headers have the focus. Now Tab leaves the table after one row, and "Columns" has a menu "Sort by". New: a window with all shortcuts (Ctrl+?) |
 | 2026-12-31 | Screen reader: names were read through AT-SPI in all views and in the dialogs for filters, rules, columns and analysis. Buttons, fields, rows and graphs have one. Menu items have none in GTK 4.14: GTK names them after a label that is itself without a name. Not listened to with Orca |
-| 2026-12-31 | Open question for the owner: grouping by access point joins similar addresses only within a block of 16. The router at the owner's place has two consecutive addresses on both sides of such a border, so it counts as two access points, also in "My Network". Joining consecutive addresses across the border would fix it, but could join two neighboring devices. Not changed, because the rule was approved |
+| 2026-12-31 | Grouping by access point joins similar addresses only within a block of 16. The router at the owner's place has two consecutive addresses on both sides of such a border, so it counts as two access points, also in "My Network". Joining consecutive addresses across the border would fix it, but could join two neighboring devices. Not changed, because the rule was approved. Moved to issue #18 |
 | 2026-12-31 | The views of milestone 6 were opened with a live scan on the ThinkPad for the first time (18 networks, two of them Wi-Fi 7) and showed plausible content. No network in 6 GHz was in range |
 | 2026-12-30 | Milestone 6 was tested with invented networks in a virtual display, and with automated tests. On the ThinkPad only the channel rules were read: 109 of 110 channels match `iw phy`. The other one (5720 MHz) is disabled in both, and `iw` shows no further flags for it. The new views have not been used with a live scan yet |
 | 2026-12-30 | Layout choices approved by the owner: one dialog "Analysis Settings" for limits, channels in 2.4 GHz and own networks; narrow means below 80 MHz (can be changed); no quietest channel for capture files, because a file does not tell which channels are allowed |

@@ -60,6 +60,7 @@ It never disconnects the Wi-Fi and never changes its settings.
 - **Signal values** of different adapters cannot be compared.
 - **Theoretical rate** is the highest rate that an access point advertises, not a speed to expect.
 - **Grouping by access point** is a guess, based on similar addresses and on what the networks advertise.
+  One router can appear as two access points.
 - **Vendor names** come from the first half of the BSSID. Many access points use made-up addresses, and then the vendor
   is unknown.
 - **AP names** are not standardized. The decoders for the nine supported vendors were tested with invented data only.
