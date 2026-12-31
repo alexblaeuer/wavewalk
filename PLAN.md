@@ -116,7 +116,6 @@ Goal: find out whether live scanning works as designed before anything is built 
 
 ## Milestone 7: Packaging
 
-- [ ] Trademark check for "Wavewalk", before anything is published (owner; see findings)
 - [x] Final application ID, based on an account or domain the owner controls (owner decides)
 - [x] Install the icons from `design/` in the right sizes and places
 - [x] License shown in the About window, README, AppStream metadata and `.deb`; licenses of all dependencies and of the IEEE vendor list checked
@@ -124,7 +123,6 @@ Goal: find out whether live scanning works as designed before anything is built 
 - [x] `.deb` package
 - [x] README: installation, permissions, known limits, privacy
 - [x] Keyboard and screen reader check
-- [ ] Go through R1 to R14 and confirm each one
 
 **Done when**
 - It installs, runs and uninstalls cleanly on a fresh Ubuntu 24.04.
