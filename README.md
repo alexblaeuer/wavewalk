@@ -21,7 +21,8 @@ The networks in the pictures are invented.
 
 Wavewalk is made for Ubuntu 24.04. Other systems need GTK 4.14 and libadwaita 1.5 or newer, and are not tested.
 
-With the package:
+Download the `.deb` package from the [latest release](https://github.com/alexblaeuer/wavewalk/releases/latest), and
+install it in the folder where you saved it:
 
 ```bash
 sudo apt install ./wavewalk_0.1.0_amd64.deb
@@ -72,6 +73,10 @@ About window open in your browser, and only when you click them.
 
 Exports and capture files contain names and addresses of networks around you, which can reveal where you were. Think
 before you share them.
+
+## Security
+
+Found a security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Keyboard
 
