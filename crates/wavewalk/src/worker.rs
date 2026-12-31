@@ -89,7 +89,7 @@ impl fmt::Display for Problem {
         match self {
             Self::Source(error) => error.fmt(f),
             Self::Aborted => {
-                f.write_str("The last scan was cancelled by the driver or another program.")
+                f.write_str("The last scan was canceled by the driver or another program.")
             }
             Self::TimedOut => f.write_str("The last scan did not finish in time."),
         }

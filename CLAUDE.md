@@ -113,6 +113,10 @@ If something is missing or the status is not `Todo`, fix it or tell the owner.
 - The app is called Wavewalk, the command and package `wavewalk`, and the crates `wavewalk-*`.
 - The application ID is `io.github.alexblaeuer.Wavewalk`: `APP_ID` in `crates/wavewalk/src/main.rs`, and the names of the files in `data/`.
 
+**Language**
+- Write all text in US English: the app, documents, comments and names in the code. Names from outside stay as they
+  are, such as `gio::Cancellable`.
+
 **Originality**
 - Do not copy names, icons, wording or artwork from the products that inspired this app.
 

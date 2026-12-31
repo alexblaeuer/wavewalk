@@ -71,7 +71,7 @@ fn run() -> Result<(), SourceError> {
             Ok(Refresh::Completed { channels: None } | Refresh::EndOfData) => {
                 eprintln!("Scan finished.")
             }
-            Ok(Refresh::Aborted) => eprintln!("The scan was cancelled. Showing known results."),
+            Ok(Refresh::Aborted) => eprintln!("The scan was canceled. Showing known results."),
             Ok(Refresh::TimedOut) => eprintln!("No scan finished in time. Showing known results."),
             Err(error) => eprintln!("{error}"),
         }

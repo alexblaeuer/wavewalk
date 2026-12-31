@@ -60,7 +60,7 @@ pub enum Refresh {
     /// New results are ready. `channels` is the number of channels scanned,
     /// if known: 1 or 2 means a partial scan, for example for roaming.
     Completed { channels: Option<usize> },
-    /// The scan was started but cancelled by the driver or another program.
+    /// The scan was started but canceled by the driver or another program.
     Aborted,
     /// The request was accepted, but no scan finished in time.
     TimedOut,
