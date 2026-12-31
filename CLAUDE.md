@@ -27,6 +27,7 @@ cargo test --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p wavewalk
+tools/build-deb.sh                                            # package in target/deb/
 cargo run -p wavewalk-source --example scan -- <interface>   # milestone 1
 ```
 
@@ -81,7 +82,7 @@ Never disconnect the Wi-Fi or switch it to monitor mode: this session may depend
 
 **Naming**
 - The app is called Wavewalk, the command and package `wavewalk`, and the crates `wavewalk-*`.
-- The application ID is not decided yet. Until then use `io.github.OWNER.Wavewalk`, defined in one place only.
+- The application ID is `io.github.alexblaeuer.Wavewalk`: `APP_ID` in `crates/wavewalk/src/main.rs`, and the names of the files in `data/`.
 
 **Originality**
 - Do not copy names, icons, wording or artwork from the products that inspired this app.

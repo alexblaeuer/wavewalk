@@ -2,7 +2,7 @@
 
 Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finished.
 
-**Current milestone: 7** (do not start before the owner says so)
+**Current milestone: 7** (waiting for the owner's test and approval)
 
 | No. | Milestone | Requirements | Needs the ThinkPad | Status |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@ Requirements (R1 to R14) are defined in `SPEC.md`. Tick tasks as they are finish
 | 4 | Main window | R1, R2, R3, R12 | Final test | Done, approved 2026-12-30 |
 | 5 | Organizing | R4, R5, R6, R11 | Final test | Done, approved 2026-12-30 |
 | 6 | Analysis | R7, R8 (view), R9, R13, R14 | Final test | Done, approved 2026-12-31 |
-| 7 | Packaging | General requirements | Final test | Not started |
+| 7 | Packaging | General requirements | Final test | Built, waiting for the owner |
 
 Each milestone ends with a stop for the owner's test and approval.
 
@@ -117,17 +117,38 @@ Goal: find out whether live scanning works as designed before anything is built 
 ## Milestone 7: Packaging
 
 - [ ] Trademark check for "Wavewalk", before anything is published (owner; see findings)
-- [ ] Final application ID, based on an account or domain the owner controls (owner decides)
-- [ ] Install the icons from `design/` in the right sizes and places
-- [ ] License shown in the About window, README, AppStream metadata and `.deb`; licenses of all dependencies and of the IEEE vendor list checked
-- [ ] Desktop entry and AppStream metadata
-- [ ] `.deb` package
-- [ ] README: installation, permissions, known limits, privacy
-- [ ] Keyboard and screen reader check
+- [x] Final application ID, based on an account or domain the owner controls (owner decides)
+- [x] Install the icons from `design/` in the right sizes and places
+- [x] License shown in the About window, README, AppStream metadata and `.deb`; licenses of all dependencies and of the IEEE vendor list checked
+- [x] Desktop entry and AppStream metadata
+- [x] `.deb` package
+- [x] README: installation, permissions, known limits, privacy
+- [x] Keyboard and screen reader check
 - [ ] Go through R1 to R14 and confirm each one
 
 **Done when**
 - It installs, runs and uninstalls cleanly on a fresh Ubuntu 24.04.
+
+**R1 to R14, gone through on 2026-12-31**
+
+"Live" means the packaged program on the ThinkPad, in a virtual display. "Tests" are automated.
+
+| No. | Confirmed by | Not confirmed |
+|---|---|---|
+| R1 | Live, tests | Wi-Fi switched off, scan denied by PolicyKit (tests only) |
+| R2 | Live, tests | |
+| R3 | Live, tests | 6 GHz with real networks |
+| R4 | Invented networks, tests | See finding below: a router whose addresses cross a block of 16 becomes two access points |
+| R5 | Tests; the editor was opened | |
+| R6 | Tests; the dialog was opened | |
+| R7 | Live, tests | Low SNR on real hardware: this adapter reports no noise |
+| R8 | Live, tests, Wireshark comparison (milestones 2 and 6) | AP names of real business access points |
+| R9 | Live, tests | Use measured by a real adapter: this one reports none |
+| R10 | Invented capture in the container, tests | A real capture from monitor mode |
+| R11 | Tests; exports in milestone 5 | |
+| R12 | Live, tests | Plugging in and unplugging a real USB adapter |
+| R13 | Live in 2.4 GHz, tests | |
+| R14 | Live, tests | |
 
 ## Ideas for development
 
@@ -160,6 +181,16 @@ To fill in during milestone 1:
 
 | Date | Decision or finding |
 |---|---|
+| 2026-12-31 | Application ID `io.github.alexblaeuer.Wavewalk` and the maintainer address in the package chosen by the owner. The code has the ID once; the files in `data/` are named after it, and a test checks that they agree |
+| 2026-12-31 | The package is built by `tools/build-deb.sh` with `dpkg-deb` and `dpkg-shlibdeps`. No debhelper and no `cargo-deb` needed. The same source gives the same file |
+| 2026-12-31 | Package tested in a clean Ubuntu 24.04 container, in a virtual display and as a normal user: installs, opens with invented networks, without an adapter and with a capture file, and is removed without leftovers. A container is not a full desktop: the entry in the app grid and the icon in the dock are still to be seen on a real one |
+| 2026-12-31 | Symbolic icon: GTK recolors such icons by filling each path, which would close the arcs. `data/icons/` therefore has the lines of `design/wavewalk-symbolic.svg` as filled shapes. Rendered at 256 pixels, both look the same |
+| 2026-12-31 | Licenses: all Rust libraries in the program are under MIT, Apache-2.0, BSD-2-Clause, BSL-1.0, Unicode-3.0 or Unlicense, all compatible with the GPL. `tools/third-party.py` collects their texts for the package and stops at an unknown license. IEEE claims no copyright in the vendor list and does not restrict its distribution, as quoted in Debian's package `ieee-data`; no statement on IEEE's own site was found |
+| 2026-12-31 | The AppStream file itself is under CC0-1.0, because software centers want to merge such files freely. It names GPL-3.0-or-later as the license of the program. Its pictures load only after `data/screenshots/` is on GitHub |
+| 2026-12-31 | Keyboard: Tab stopped at every row of the table, and columns could be sorted with the mouse only, because GTK 4.14 does not let the headers have the focus. Now Tab leaves the table after one row, and "Columns" has a menu "Sort by". New: a window with all shortcuts (Ctrl+?) |
+| 2026-12-31 | Screen reader: names were read through AT-SPI in all views and in the dialogs for filters, rules, columns and analysis. Buttons, fields, rows and graphs have one. Menu items have none in GTK 4.14: GTK names them after a label that is itself without a name. Not listened to with Orca |
+| 2026-12-31 | Open question for the owner: grouping by access point joins similar addresses only within a block of 16. The router at the owner's place has two consecutive addresses on both sides of such a border, so it counts as two access points, also in "My Network". Joining consecutive addresses across the border would fix it, but could join two neighboring devices. Not changed, because the rule was approved |
+| 2026-12-31 | The views of milestone 6 were opened with a live scan on the ThinkPad for the first time (18 networks, two of them Wi-Fi 7) and showed plausible content. No network in 6 GHz was in range |
 | 2026-12-30 | Milestone 6 was tested with invented networks in a virtual display, and with automated tests. On the ThinkPad only the channel rules were read: 109 of 110 channels match `iw phy`. The other one (5720 MHz) is disabled in both, and `iw` shows no further flags for it. The new views have not been used with a live scan yet |
 | 2026-12-30 | Layout choices approved by the owner: one dialog "Analysis Settings" for limits, channels in 2.4 GHz and own networks; narrow means below 80 MHz (can be changed); no quietest channel for capture files, because a file does not tell which channels are allowed |
 | 2026-12-30 | The ThinkPad's adapter reports neither noise nor survey data. Live, "SNR" and "Measured by Adapter" are therefore "Not reported", and "Signal quality" is under "Could Not Check" |
