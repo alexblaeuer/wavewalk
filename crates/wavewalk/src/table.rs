@@ -116,6 +116,8 @@ impl Table {
             .model(&selection)
             .show_row_separators(true)
             .reorderable(true)
+            // Otherwise, Tab would stop at every single row.
+            .tab_behavior(gtk::ListTabBehavior::Item)
             .css_classes(["data-table"])
             .build();
         view.update_property(&[gtk::accessible::Property::Label("Networks")]);
@@ -398,6 +400,35 @@ impl Table {
                 item
             }
             None => BoxedAnyObject::new(new),
+        }
+    }
+
+    fn column_sorter(&self) -> Option<gtk::ColumnViewSorter> {
+        self.view.sorter().and_downcast()
+    }
+
+    /// The column that sorts the table, and the direction.
+    pub fn sorting(&self) -> Option<(Field, gtk::SortType)> {
+        let sorter = self.column_sorter()?;
+        let widget = sorter.primary_sort_column()?;
+        let column = self.columns.iter().find(|c| c.widget == widget)?;
+        Some((column.field, sorter.primary_sort_order()))
+    }
+
+    pub fn sort_by(&self, field: Field, order: gtk::SortType) {
+        if let Some(column) = self.columns.iter().find(|c| c.field == field) {
+            self.view.sort_by_column(Some(&column.widget), order);
+        }
+    }
+
+    pub fn connect_sorting_changed(&self, changed: impl Fn() + 'static) {
+        if let Some(sorter) = self.column_sorter() {
+            let changed = Rc::new(changed);
+            sorter.connect_primary_sort_column_notify({
+                let changed = changed.clone();
+                move |_| changed()
+            });
+            sorter.connect_primary_sort_order_notify(move |_| changed());
         }
     }
 
@@ -704,6 +735,10 @@ fn factory(field: Field, cells: &Cells, shared: &Rc<Shared>) -> gtk::SignalListI
                 expander.set_list_row(cell.item().and_downcast::<gtk::TreeListRow>().as_ref());
             }
             let Some(item) = cell_item(cell) else { return };
+            if let Some(expander) = cell.child().and_downcast::<gtk::TreeExpander>() {
+                // A network has nothing to expand, so the keyboard skips it.
+                expander.set_focusable(item.try_borrow::<GroupEntry>().is_ok());
+            }
             let mut mark = None;
             if let Ok(entry) = item.try_borrow::<Entry>() {
                 render(field, cell, &mut mark, &entry, &shared);
@@ -1065,6 +1100,26 @@ mod tests {
         table.update(rows.clone(), []);
         assert_eq!(names(&table), ["Home", "Hidden network", "Home", "Other"]);
         assert_eq!((table.len(), table.shown()), (4, 4));
+
+        // The menu sorts like a click on a header.
+        assert_eq!(
+            table.sorting(),
+            Some((Field::Signal, gtk::SortType::Descending))
+        );
+        let calls = Rc::new(Cell::new(0));
+        table.connect_sorting_changed({
+            let calls = calls.clone();
+            move || calls.set(calls.get() + 1)
+        });
+        table.sort_by(Field::Name, gtk::SortType::Descending);
+        assert_eq!(
+            table.sorting(),
+            Some((Field::Name, gtk::SortType::Descending))
+        );
+        assert_eq!(names(&table), ["Hidden network", "Other", "Home", "Home"]);
+        assert!(calls.get() > 0);
+        table.sort_by(Field::Signal, gtk::SortType::Descending);
+        assert_eq!(names(&table), ["Home", "Hidden network", "Home", "Other"]);
 
         // Selection stays with a network when the order changes.
         table.select_first();

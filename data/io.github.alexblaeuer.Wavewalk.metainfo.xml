@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>io.github.alexblaeuer.Wavewalk</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Wavewalk</name>
+  <summary>See the Wi-Fi networks around you</summary>
+  <developer id="io.github.alexblaeuer">
+    <name>Alex Bläuer</name>
+  </developer>
+  <description>
+    <p>
+      Wavewalk lists the Wi-Fi networks in range and shows what they tell about themselves: signal, channel, width,
+      security, Wi-Fi generation and every information element, decoded and as raw bytes.
+    </p>
+    <ul>
+      <li>Signal over time, and the channels in 2.4, 5 and 6 GHz</li>
+      <li>Grouping, filters, coloring rules and column layouts</li>
+      <li>Hints about weak security, busy channels and outdated settings</li>
+      <li>The quietest channel at this place, with reasons</li>
+      <li>A check of your own network in plain words</li>
+      <li>Capture files (PCAP and PCAPNG), and export as CSV</li>
+    </ul>
+    <p>
+      Wavewalk runs without administrator rights and makes no network connections of its own. Which values are
+      available depends on the Wi-Fi adapter and its driver. Many report neither noise nor channel use.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.alexblaeuer.Wavewalk.desktop</launchable>
+  <url type="homepage">https://github.com/alexblaeuer/wavewalk</url>
+  <url type="bugtracker">https://github.com/alexblaeuer/wavewalk/issues</url>
+  <url type="vcs-browser">https://github.com/alexblaeuer/wavewalk</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Networks in range and their signal over time</caption>
+      <image>https://raw.githubusercontent.com/alexblaeuer/wavewalk/main/data/screenshots/signal.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Channels in 2.4 GHz</caption>
+      <image>https://raw.githubusercontent.com/alexblaeuer/wavewalk/main/data/screenshots/channels.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#8bdcec</color>
+    <color type="primary" scheme_preference="dark">#0c5480</color>
+  </branding>
+  <provides>
+    <binary>wavewalk</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-31">
+      <description>
+        <p>First version.</p>
+      </description>
+    </release>
+  </releases>
+</component>

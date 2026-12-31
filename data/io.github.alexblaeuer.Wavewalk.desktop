@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=Wavewalk
+GenericName=Wi-Fi Scanner
+Comment=See the Wi-Fi networks around you
+Exec=wavewalk %F
+Icon=io.github.alexblaeuer.Wavewalk
+Terminal=false
+Categories=GNOME;GTK;Network;Monitor;
+Keywords=wifi;wlan;wireless;network;scanner;channel;signal;pcap;
+MimeType=application/vnd.tcpdump.pcap;application/x-pcapng;
+StartupNotify=true
+StartupWMClass=io.github.alexblaeuer.Wavewalk

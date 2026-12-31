@@ -108,6 +108,10 @@ impl Line {
         ] {
             widget.update_property(&[gtk::accessible::Property::Label(label)]);
         }
+        // Screen readers name a drop-down after its value. This tells its purpose.
+        field.set_tooltip_text(Some("Field"));
+        operator.set_tooltip_text(Some("Comparison"));
+        choice.set_tooltip_text(Some("Value"));
 
         let content = gtk::Box::builder()
             .spacing(6)

@@ -1,0 +1,26 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.TH WAVEWALK 1
+.SH NAME
+wavewalk \- Wi-Fi scanner for GNOME
+.SH SYNOPSIS
+.B wavewalk
+.RB [ \-\-mock
+.IR COUNT ]
+.RI [ "CAPTURE FILE" ...]
+.SH DESCRIPTION
+Shows the Wi-Fi networks in range, or those in capture files (PCAP and PCAPNG).
+Each file opens in its own window.
+.SH OPTIONS
+.TP
+.BI \-\-mock " COUNT"
+Show this many invented networks instead of scanning.
+.TP
+.B \-\-help
+Show all options.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/wavewalk/settings.toml
+Settings, by default below
+.IR ~/.config .
+.SH BUGS
+https://github.com/alexblaeuer/wavewalk/issues

@@ -31,8 +31,8 @@ use gtk::{gio, glib};
 
 /// Below the configuration folder of the user.
 const SETTINGS_FILE: &str = "wavewalk/settings.toml";
-/// Not final. The owner decides in milestone 7.
-const APP_ID: &str = "io.github.OWNER.Wavewalk";
+/// The files in `data/` carry it in their names. A test checks that they agree.
+const APP_ID: &str = "io.github.alexblaeuer.Wavewalk";
 const MOCK_OPTION: &str = "mock";
 
 fn main() -> glib::ExitCode {
@@ -60,6 +60,7 @@ fn main() -> glib::ExitCode {
         }
     });
     app.connect_startup(|app| {
+        gtk::Window::set_default_icon_name(APP_ID);
         app.set_accels_for_action("window.close", &["<Control>w"]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
         app.set_accels_for_action("win.open", &["<Control>o"]);
@@ -87,4 +88,34 @@ fn main() -> glib::ExitCode {
         }
     });
     app.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::APP_ID;
+    use std::{fs, path::Path};
+
+    fn data(name: &str) -> String {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        fs::read_to_string(folder.join(name)).unwrap()
+    }
+
+    /// The desktop finds window, icon and description only by this ID.
+    #[test]
+    fn installed_files_agree_with_the_program() {
+        let desktop = data(&format!("{APP_ID}.desktop"));
+        assert!(desktop.contains(&format!("\nIcon={APP_ID}\n")));
+        assert!(desktop.contains(&format!("\nStartupWMClass={APP_ID}\n")));
+
+        let metainfo = data(&format!("{APP_ID}.metainfo.xml"));
+        assert!(metainfo.contains(&format!("<id>{APP_ID}</id>")));
+        assert!(metainfo.contains(&format!(">{APP_ID}.desktop</launchable>")));
+        assert!(metainfo.contains("<project_license>GPL-3.0-or-later</project_license>"));
+        let release = format!("<release version=\"{}\"", env!("CARGO_PKG_VERSION"));
+        assert!(metainfo.contains(&release), "no entry for this version");
+
+        for icon in [format!("{APP_ID}.svg"), format!("{APP_ID}-symbolic.svg")] {
+            assert!(data(&format!("icons/{icon}")).contains("<svg"));
+        }
+    }
 }

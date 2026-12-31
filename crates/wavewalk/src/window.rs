@@ -97,7 +97,9 @@ pub struct Window {
     toasts: adw::ToastOverlay,
     group_buttons: Vec<gtk::ToggleButton>,
     group_note: gtk::Label,
-    layout_menu: gio::Menu,
+    /// Parts of the menu "Columns".
+    layout_names: gio::Menu,
+    sort_columns: gio::Menu,
     table: Table,
     signal_note: gtk::Label,
     signal_graph: SignalGraph,
@@ -230,7 +232,11 @@ impl Window {
             .css_classes(["compact"])
             .build();
 
-        let group_box = gtk::Box::builder().css_classes(["linked"]).build();
+        let group_box = gtk::Box::builder()
+            .css_classes(["linked"])
+            .accessible_role(gtk::AccessibleRole::Group)
+            .build();
+        group_box.update_property(&[gtk::accessible::Property::Label("Group by")]);
         let mut group_buttons: Vec<gtk::ToggleButton> = Vec::new();
         for (title, _) in GROUPINGS {
             let button = gtk::ToggleButton::with_label(title);
@@ -239,10 +245,10 @@ impl Window {
             group_buttons.push(button);
         }
         let group_note = note();
-        let layout_menu = gio::Menu::new();
+        let (layout_names, sort_columns) = (gio::Menu::new(), gio::Menu::new());
         let columns_button = gtk::MenuButton::builder()
             .label("Columns")
-            .menu_model(&layout_menu)
+            .menu_model(&columns_menu(&layout_names, &sort_columns))
             .css_classes(["flat"])
             .build();
         let organize = gtk::Box::builder()
@@ -394,6 +400,7 @@ impl Window {
         let policy = adw::ViewSwitcherPolicy::Narrow;
         narrow.add_setter(&switcher, "policy", Some(&policy.to_value()));
         window.add_breakpoint(narrow);
+        window.set_help_overlay(shortcuts().as_ref());
 
         Rc::new(Self {
             window,
@@ -413,7 +420,8 @@ impl Window {
             toasts,
             group_buttons,
             group_note,
-            layout_menu,
+            layout_names,
+            sort_columns,
             table,
             signal_note,
             signal_graph,
@@ -637,6 +645,7 @@ impl Window {
             }
         });
         self.window.add_action(&action);
+        self.connect_sorting();
         self.apply_layout();
         let changed = self.weakly(|w| w.layout_touched());
         self.table.connect_layout_changed(changed);
@@ -658,6 +667,47 @@ impl Window {
                 dialog.present(Some(&this.window));
             }
         });
+    }
+
+    /// The column headers cannot be reached with the keyboard. This menu can.
+    fn connect_sorting(self: &Rc<Self>) {
+        let add = |name: &str, then: fn(&Table, &str)| {
+            let kind = Some(glib::VariantTy::STRING);
+            let action = gio::SimpleAction::new_stateful(name, kind, &"".to_variant());
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, value| {
+                if let (Some(this), Some(value)) = (weak.upgrade(), value.and_then(|v| v.str())) {
+                    then(&this.table, value);
+                }
+            });
+            self.window.add_action(&action);
+        };
+        add("sort", |table, title| {
+            let order = table.sorting().map_or(gtk::SortType::Ascending, |s| s.1);
+            if let Some(field) = Field::ALL.into_iter().find(|f| f.title() == title) {
+                table.sort_by(field, order);
+            }
+        });
+        add("sort-order", |table, order| {
+            if let Some((field, _)) = table.sorting() {
+                table.sort_by(field, sort_order(order));
+            }
+        });
+        self.show_sorting();
+        let changed = self.weakly(|w| w.show_sorting());
+        self.table.connect_sorting_changed(changed);
+    }
+
+    /// Marks the current choice in the menu, also after a click on a header.
+    fn show_sorting(&self) {
+        let (field, order) = match self.table.sorting() {
+            Some((field, gtk::SortType::Descending)) => (field.title(), DESCENDING),
+            Some((field, _)) => (field.title(), ASCENDING),
+            None => ("", ""),
+        };
+        self.window.change_action_state("sort", &field.to_variant());
+        self.window
+            .change_action_state("sort-order", &order.to_variant());
     }
 
     /// Network colors as CSS, and again whenever the style changes.
@@ -1115,18 +1165,20 @@ impl Window {
         self.table.set_layout(&layout);
         self.window
             .change_action_state("layout", &layout.name.to_variant());
-        self.layout_menu.remove_all();
-        let layouts = gio::Menu::new();
+        self.layout_names.remove_all();
         for name in names {
             // Underscores would mark a key.
             let item = gio::MenuItem::new(Some(&name.replace('_', "__")), None);
             item.set_action_and_target_value(Some("win.layout"), Some(&name.to_variant()));
-            layouts.append_item(&item);
+            self.layout_names.append_item(&item);
         }
-        self.layout_menu.append_section(Some("Layout"), &layouts);
-        let edit = gio::Menu::new();
-        edit.append(Some("_Edit Columns…"), Some("win.columns"));
-        self.layout_menu.append_section(None, &edit);
+        self.sort_columns.remove_all();
+        for field in &layout.columns {
+            let item = gio::MenuItem::new(Some(field.title()), None);
+            let title = field.title().to_variant();
+            item.set_action_and_target_value(Some("win.sort"), Some(&title));
+            self.sort_columns.append_item(&item);
+        }
     }
 
     /// The user moved or resized a column. More of it may follow.
@@ -1810,13 +1862,37 @@ impl Window {
     }
 
     fn show_about(&self) {
-        adw::AboutDialog::builder()
+        let about = adw::AboutDialog::builder()
             .application_name("Wavewalk")
+            .application_icon(crate::APP_ID)
+            .developer_name("Alex Bläuer")
+            .copyright("© 2026 Alex Bläuer")
             .version(env!("CARGO_PKG_VERSION"))
             .comments("See the Wi-Fi around you")
+            .website(env!("CARGO_PKG_REPOSITORY"))
+            .issue_url(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"))
             .license_type(gtk::License::Gpl30)
-            .build()
-            .present(Some(&self.window));
+            .build();
+        about.add_legal_section(
+            "Vendor Names",
+            None,
+            gtk::License::Custom,
+            Some(
+                "From the public list of the IEEE Registration Authority. \
+                 IEEE claims no copyright in it and does not restrict its distribution.",
+            ),
+        );
+        about.add_legal_section(
+            "Rust Libraries",
+            None,
+            gtk::License::Custom,
+            Some(
+                "Wavewalk contains libraries under the MIT, Apache 2.0 and similar licenses. \
+                 The package lists them with their licenses in \
+                 /usr/share/doc/wavewalk/third-party.txt.gz.",
+            ),
+        );
+        about.present(Some(&self.window));
     }
 }
 
@@ -1825,12 +1901,25 @@ fn connected_name(rows: &[Row]) -> Option<String> {
     rows.iter().filter(|r| r.associated).find_map(own_key)
 }
 
+const ASCENDING: &str = "ascending";
+const DESCENDING: &str = "descending";
+
+fn sort_order(name: &str) -> gtk::SortType {
+    if name == DESCENDING {
+        gtk::SortType::Descending
+    } else {
+        gtk::SortType::Ascending
+    }
+}
+
 /// One button per band.
 fn band_picker() -> (gtk::Box, Vec<gtk::ToggleButton>) {
     let widget = gtk::Box::builder()
         .valign(gtk::Align::Center)
         .css_classes(["linked"])
+        .accessible_role(gtk::AccessibleRole::Group)
         .build();
+    widget.update_property(&[gtk::accessible::Property::Label("Band")]);
     let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
     for band in BANDS {
         let button = gtk::ToggleButton::with_label(&band.to_string());
@@ -1909,9 +1998,36 @@ fn menu() -> gio::Menu {
     scan.append(Some("Anal_ysis Settings"), Some("win.analysis"));
     menu.append_section(None, &scan);
     let help = gio::Menu::new();
+    help.append(Some("_Keyboard Shortcuts"), Some("win.show-help-overlay"));
     help.append(Some("A_bout Wavewalk"), Some("win.about"));
     menu.append_section(None, &help);
     menu
+}
+
+/// The menu stays and only its lists change: GTK keeps the pages of submenus
+/// that are removed.
+fn columns_menu(layouts: &gio::Menu, sort_columns: &gio::Menu) -> gio::Menu {
+    let orders = gio::Menu::new();
+    for (label, order) in [("_Ascending", ASCENDING), ("_Descending", DESCENDING)] {
+        let item = gio::MenuItem::new(Some(label), None);
+        item.set_action_and_target_value(Some("win.sort-order"), Some(&order.to_variant()));
+        orders.append_item(&item);
+    }
+    let sort = gio::Menu::new();
+    sort.append_section(None, sort_columns);
+    sort.append_section(None, &orders);
+    let edit = gio::Menu::new();
+    edit.append_submenu(Some("_Sort by"), &sort);
+    edit.append(Some("_Edit Columns…"), Some("win.columns"));
+    let menu = gio::Menu::new();
+    menu.append_section(Some("Layout"), layouts);
+    menu.append_section(None, &edit);
+    menu
+}
+
+/// Opens with Ctrl+?, which GTK sets up.
+fn shortcuts() -> Option<gtk::ShortcutsWindow> {
+    gtk::Builder::from_string(include_str!("shortcuts.ui")).object("shortcuts")
 }
 
 fn loading_page() -> gtk::Box {

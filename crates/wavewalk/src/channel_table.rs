@@ -245,6 +245,8 @@ impl ChannelTable {
                 .build();
             view.append_column(&widget);
         }
+        // Otherwise, Tab would stop at every single row.
+        view.set_tab_behavior(gtk::ListTabBehavior::Item);
         view.update_property(&[gtk::accessible::Property::Label("Channels")]);
         let scroller = gtk::ScrolledWindow::builder()
             .child(&view)
